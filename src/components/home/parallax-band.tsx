@@ -1,0 +1,31 @@
+"use client";
+import { useRef } from "react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useGSAP } from "@gsap/react";
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+/** Banda de texto gigante que se desliza en direcciones opuestas al hacer scroll. */
+export function ParallaxBand({ lines }: { lines: [string, string] }) {
+  const root = useRef<HTMLDivElement>(null);
+  useGSAP(
+    () => {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const st = { trigger: root.current, start: "top bottom", end: "bottom top", scrub: true };
+      gsap.fromTo(".pb-a", { xPercent: 0 }, { xPercent: -25, ease: "none", scrollTrigger: st });
+      gsap.fromTo(".pb-b", { xPercent: -25 }, { xPercent: 0, ease: "none", scrollTrigger: st });
+    },
+    { scope: root },
+  );
+  return (
+    <div ref={root} className="overflow-hidden border-y border-line py-10 md:py-16" aria-hidden>
+      <p className="pb-a font-display text-[16vw] leading-none whitespace-nowrap text-white/[0.06] md:text-[11vw]">
+        {Array(4).fill(lines[0]).join(" · ")}
+      </p>
+      <p className="pb-b font-display text-gold-gradient text-[16vw] leading-none whitespace-nowrap italic opacity-60 md:text-[11vw]">
+        {Array(4).fill(lines[1]).join(" · ")}
+      </p>
+    </div>
+  );
+}

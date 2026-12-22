@@ -1,0 +1,451 @@
+"use server";
+/**
+ * Acciones del CRM. Cada una: (1) verifica sesión y rol, (2) valida con Zod,
+ * (3) ejecuta vía la capa de servicios, (4) registra auditoría, (5) revalida vistas.
+ */
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { hashPassword } from "better-auth/crypto";
+import { db, t } from "@/db";
+import { clientIp, hashIp } from "@/lib/crypto";
+import {
+  agentInput,
+  animalInput,
+  apiKeyInput,
+  deviceInput,
+  readingInput,
+  breedInput,
+  clientInput,
+  formToObject,
+  interactionInput,
+  saleInput,
+  zodErrors,
+} from "@/lib/validation";
+import { generateApiKey } from "@/server/api";
+import { audit } from "@/server/audit";
+import { AuthError, assertRole, type Role } from "@/server/session";
+import * as svc from "@/server/services";
+import * as agents from "@/server/agents";
+import { siteUrl } from "@/lib/brand";
+import { saveSiteContent } from "@/server/site-content";
+import { siteContentSchema } from "@/lib/site-content";
+import { z } from "zod";
+
+export type FormState = { ok?: boolean; error?: string; fields?: Record<string, string>; data?: Record<string, string> };
+
+async function ipHash() {
+  return hashIp(clientIp(await headers()));
+}
+
+function fail(e: unknown): FormState {
+  if (e instanceof AuthError) return { error: e.message };
+  if (e instanceof Error && /unique|duplicate/i.test(e.message)) return { error: "Ya existe un registro con ese identificador (registro / documento)." };
+  if (e instanceof Error && e.message.length < 200 && !/sql|postgres|relation/i.test(e.message)) return { error: e.message };
+  console.error("[admin]", e);
+  return { error: "No se pudo completar la operación." };
+}
+
+const uuid = z.string().uuid();
+
+/* ─────────────── Bovinos ─────────────── */
+
+export async function saveAnimalAction(_: FormState, fd: FormData): Promise<FormState> {
+  let id: string | undefined;
+  try {
+    const user = await assertRole("vendedor");
+    const existing = fd.get("id");
+    const editId = typeof existing === "string" && existing ? uuid.parse(existing) : undefined;
+    const parsed = animalInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await svc.saveAnimal(parsed.data, user.id, editId);
+    id = row.id;
+    await audit({ type: "user", id: user.id }, editId ? "animal.update" : "animal.create", { type: "animal", id: row.id }, { name: row.name }, await ipHash());
+    revalidatePath("/admin/bovinos");
+    revalidatePath("/catalogo");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect(`/admin/bovinos?guardado=${id}`);
+}
+
+export async function deleteAnimalAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  const r = await svc.deleteAnimal(id);
+  await audit({ type: "user", id: user.id }, r.archived ? "animal.archive" : "animal.delete", { type: "animal", id }, {}, await ipHash());
+  revalidatePath("/admin/bovinos");
+  redirect("/admin/bovinos");
+}
+
+/** Sube una foto validando tipo real (bytes mágicos) y tamaño. Devuelve la URL pública. */
+/* ─────────────── Razas ─────────────── */
+
+export async function saveBreedAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const existing = fd.get("id");
+    const editId = typeof existing === "string" && existing ? uuid.parse(existing) : undefined;
+    const parsed = breedInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await svc.saveBreed(parsed.data, editId);
+    await audit({ type: "user", id: user.id }, editId ? "breed.update" : "breed.create", { type: "breed", id: row.id }, { name: row.name }, await ipHash());
+    revalidatePath("/admin/razas");
+    revalidatePath("/razas");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect("/admin/razas");
+}
+
+export async function deleteBreedAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  try {
+    await svc.deleteBreed(id);
+  } catch (e) {
+    redirect(`/admin/razas?error=${encodeURIComponent(e instanceof Error ? e.message : "Error")}`);
+  }
+  await audit({ type: "user", id: user.id }, "breed.delete", { type: "breed", id }, {}, await ipHash());
+  revalidatePath("/admin/razas");
+  redirect("/admin/razas");
+}
+
+/* ─────────────── Clientes ─────────────── */
+
+export async function saveClientAction(_: FormState, fd: FormData): Promise<FormState> {
+  let id: string;
+  try {
+    const user = await assertRole("vendedor");
+    const existing = fd.get("id");
+    const editId = typeof existing === "string" && existing ? uuid.parse(existing) : undefined;
+    const parsed = clientInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await svc.saveClient(parsed.data, user.id, editId);
+    id = row.id;
+    await audit({ type: "user", id: user.id }, editId ? "client.update" : "client.create", { type: "client", id: row.id }, {}, await ipHash());
+    revalidatePath("/admin/clientes");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect(`/admin/clientes/${id}`);
+}
+
+export async function deleteClientAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  try {
+    await svc.deleteClient(id);
+  } catch (e) {
+    redirect(`/admin/clientes/${id}?error=${encodeURIComponent(e instanceof Error ? e.message : "Error")}`);
+  }
+  await audit({ type: "user", id: user.id }, "client.delete", { type: "client", id }, {}, await ipHash());
+  revalidatePath("/admin/clientes");
+  redirect("/admin/clientes");
+}
+
+export async function addInteractionAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const parsed = interactionInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    await svc.addInteraction(parsed.data, user.id);
+    await audit({ type: "user", id: user.id }, "interaction.create", { type: "client", id: parsed.data.clientId }, { type: parsed.data.type });
+    revalidatePath(`/admin/clientes/${parsed.data.clientId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/* ─────────────── Ventas ─────────────── */
+
+export async function saveSaleAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const parsed = saleInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await svc.saveSale(parsed.data, user.id);
+    await audit({ type: "user", id: user.id }, "sale.create", { type: "sale", id: row.id }, { status: row.status, priceCop: row.priceCop }, await ipHash());
+    revalidatePath("/admin/ventas");
+    revalidatePath("/admin");
+    revalidatePath("/admin/comisionistas", "layout");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect("/admin/ventas");
+}
+
+export async function updateSaleStatusAction(fd: FormData) {
+  const user = await assertRole("vendedor");
+  const id = uuid.parse(fd.get("id"));
+  const status = z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]).parse(fd.get("status"));
+  const sale = await db.query.sales.findFirst({ where: eq(t.sales.id, id) });
+  if (!sale) return;
+  await svc.saveSale(
+    { ...sale, status, paymentMethod: sale.paymentMethod, notes: sale.notes, saleDate: sale.saleDate },
+    user.id,
+    id,
+  );
+  await audit({ type: "user", id: user.id }, "sale.status", { type: "sale", id }, { from: sale.status, to: status });
+  revalidatePath("/admin/ventas");
+  revalidatePath("/admin/comisionistas", "layout");
+}
+
+/* ─────────────── Comisionistas ─────────────── */
+
+export async function saveAgentAction(_: FormState, fd: FormData): Promise<FormState> {
+  let id: string;
+  try {
+    const user = await assertRole("admin");
+    const existing = fd.get("id");
+    const editId = typeof existing === "string" && existing ? uuid.parse(existing) : undefined;
+    const parsed = agentInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await agents.saveAgent(parsed.data, user.id, editId);
+    await audit({ type: "user", id: user.id }, editId ? "agent.update" : "agent.create", { type: "agent", id: row.id }, { code: row.code, commissionBps: row.commissionBps }, await ipHash());
+    revalidatePath("/admin/comisionistas");
+    id = row.id;
+  } catch (e) {
+    return fail(e);
+  }
+  redirect(`/admin/comisionistas/${id}`);
+}
+
+export type PortalState = { url?: string; error?: string };
+
+/** Genera el link privado del panel del comisionista. El token solo se muestra esta vez. */
+export async function issuePortalAction(_: PortalState, fd: FormData): Promise<PortalState> {
+  try {
+    const user = await assertRole("admin");
+    const id = uuid.parse(fd.get("id"));
+    const token = await agents.issuePortalToken(id);
+    await audit({ type: "user", id: user.id }, "agent.portal_issue", { type: "agent", id }, {}, await ipHash());
+    revalidatePath(`/admin/comisionistas/${id}`);
+    return { url: `${siteUrl}/comisionista/${token}` };
+  } catch (e) {
+    return { error: fail(e).error };
+  }
+}
+
+export async function revokePortalAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  await agents.revokePortalToken(id);
+  await audit({ type: "user", id: user.id }, "agent.portal_revoke", { type: "agent", id }, {}, await ipHash());
+  revalidatePath(`/admin/comisionistas/${id}`);
+}
+
+export async function payCommissionAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  const ref = z.string().trim().max(120).parse(fd.get("paymentRef") ?? "") || null;
+  const row = await agents.markCommissionPaid(id, ref, user.id);
+  await audit({ type: "user", id: user.id }, "commission.paid", { type: "commission", id }, { amountCop: row.amountCop, paymentRef: ref }, await ipHash());
+  revalidatePath("/admin/comisionistas", "layout");
+  revalidatePath("/admin");
+}
+
+export async function revertCommissionAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  await agents.revertCommissionPayment(id);
+  await audit({ type: "user", id: user.id }, "commission.revert", { type: "commission", id }, {}, await ipHash());
+  revalidatePath("/admin/comisionistas", "layout");
+}
+
+/* ─────────────── Consultas web ─────────────── */
+
+export async function convertInquiryAction(fd: FormData) {
+  const user = await assertRole("vendedor");
+  const id = uuid.parse(fd.get("id"));
+  const client = await svc.convertInquiry(id, user.id);
+  await audit({ type: "user", id: user.id }, "inquiry.convert", { type: "inquiry", id }, { clientId: client.id });
+  revalidatePath("/admin/consultas");
+  redirect(`/admin/clientes/${client.id}`);
+}
+
+export async function setInquiryStatusAction(fd: FormData) {
+  const user = await assertRole("vendedor");
+  const id = uuid.parse(fd.get("id"));
+  const status = z.enum(["nueva", "en_gestion", "descartada"]).parse(fd.get("status"));
+  await db.update(t.inquiries).set({ status }).where(eq(t.inquiries.id, id));
+  await audit({ type: "user", id: user.id }, "inquiry.status", { type: "inquiry", id }, { status });
+  revalidatePath("/admin/consultas");
+}
+
+/* ─────────────── Llaves de API ─────────────── */
+
+export async function createApiKeyAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const parsed = apiKeyInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    const { key, prefix, hash } = generateApiKey();
+    const expiresAt = parsed.data.expiresInDays ? new Date(Date.now() + parsed.data.expiresInDays * 86_400_000) : null;
+    const [row] = await db
+      .insert(t.apiKeys)
+      .values({ name: parsed.data.name, prefix, hash, scopes: parsed.data.scopes, expiresAt, createdBy: user.id })
+      .returning();
+    await audit({ type: "user", id: user.id }, "api_key.create", { type: "api_key", id: row.id }, { scopes: parsed.data.scopes }, await ipHash());
+    revalidatePath("/admin/configuracion");
+    // La llave en claro se muestra UNA sola vez.
+    return { ok: true, data: { key } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function revokeApiKeyAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  await db.update(t.apiKeys).set({ revokedAt: new Date() }).where(eq(t.apiKeys.id, id));
+  await audit({ type: "user", id: user.id }, "api_key.revoke", { type: "api_key", id }, {}, await ipHash());
+  revalidatePath("/admin/configuracion");
+}
+
+/* ─────────────── Usuarios del equipo ─────────────── */
+
+const userInput = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(["admin", "vendedor", "lector"]),
+  password: z
+    .string()
+    .min(12, "Mínimo 12 caracteres")
+    .max(128)
+    .regex(/[A-Z]/, "Incluya una mayúscula")
+    .regex(/[a-z]/, "Incluya una minúscula")
+    .regex(/\d/, "Incluya un número"),
+});
+
+export async function createUserAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const admin = await assertRole("admin");
+    const parsed = userInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    const exists = await db.query.user.findFirst({ where: eq(t.user.email, parsed.data.email) });
+    if (exists) return { error: "Ya existe un usuario con ese correo." };
+    const id = randomUUID();
+    await db.transaction(async (tx) => {
+      await tx.insert(t.user).values({ id, name: parsed.data.name, email: parsed.data.email, role: parsed.data.role, emailVerified: true });
+      await tx.insert(t.account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: await hashPassword(parsed.data.password) });
+    });
+    await audit({ type: "user", id: admin.id }, "user.create", { type: "user", id }, { role: parsed.data.role }, await ipHash());
+    revalidatePath("/admin/configuracion");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setUserStatusAction(fd: FormData) {
+  const admin = await assertRole("admin");
+  const id = z.string().min(1).parse(fd.get("id"));
+  if (id === admin.id) return; // nadie se desactiva / degrada a sí mismo
+  const active = fd.get("active") === "true";
+  const role = fd.get("role") ? (z.enum(["admin", "vendedor", "lector"]).parse(fd.get("role")) as Role) : undefined;
+  await db.update(t.user).set({ active, ...(role ? { role } : {}) }).where(eq(t.user.id, id));
+  if (!active) await db.delete(t.session).where(eq(t.session.userId, id)); // cierra sus sesiones
+  await audit({ type: "user", id: admin.id }, "user.update", { type: "user", id }, { active, role }, await ipHash());
+  revalidatePath("/admin/configuracion");
+}
+
+/* ─────────────── Sitio web (contenido publicado) ─────────────── */
+
+/** Convierte claves "a.b.0.c" de un formulario en un objeto anidado (con arreglos). */
+function unflatten(fd: FormData) {
+  const root: Record<string, unknown> = {};
+  for (const [k, raw] of fd.entries()) {
+    if (k.startsWith("$") || typeof raw !== "string") continue;
+    const parts = k.split(".");
+    let node = root as Record<string, unknown>;
+    parts.forEach((p, i) => {
+      if (i === parts.length - 1) node[p] = raw;
+      else node = (node[p] ??= {}) as Record<string, unknown>;
+    });
+  }
+  const toArrays = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o);
+    const mapped = Object.fromEntries(keys.map((k) => [k, toArrays(o[k])]));
+    return keys.length && keys.every((k) => /^\d+$/.test(k)) ? keys.sort((a, b) => +a - +b).map((k) => mapped[k]) : mapped;
+  };
+  return toArrays(root) as Record<string, unknown>;
+}
+
+export async function saveSiteContentAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const data = unflatten(fd);
+    const ann = (data.announcement ?? {}) as Record<string, unknown>;
+    data.announcement = { ...ann, active: ann.active === "on" };
+    const parsed = siteContentSchema.safeParse(data);
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    await saveSiteContent(parsed.data, user.id);
+    await audit({ type: "user", id: user.id }, "site.update", { type: "site", id: "site" }, {}, await ipHash());
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/* ─────────────── Dispositivos y lecturas ─────────────── */
+
+export type ScanResult = {
+  ok: boolean;
+  error?: string;
+  animal?: { id: string; name: string; slug: string; breed: string; status: string; photo: string | null; eid: string | null } | null;
+};
+
+/** Registra una lectura (chip, código, peso) y devuelve el bovino identificado, si existe. */
+export async function scanAction(input: { value: string; raw?: string; kind: string; deviceId?: string | null }): Promise<ScanResult> {
+  try {
+    const user = await assertRole("lector");
+    // Lectores sin vincular (modo teclado, cámara) llegan sin ID de base de datos.
+    const deviceId = input.deviceId && uuid.safeParse(input.deviceId).success ? input.deviceId : null;
+    const parsed = readingInput.safeParse({ ...input, deviceId });
+    if (!parsed.success) return { ok: false, error: "Lectura inválida." };
+    const kind = parsed.data.kind ?? "text";
+    // Los pesos no identifican animales: solo se registran.
+    const r = await svc.recordReading({ value: parsed.data.value, raw: parsed.data.raw, kind, deviceId, userId: user.id });
+    const a = kind === "weight" ? null : r.animal;
+    return { ok: true, animal: a ? { id: a.id, name: a.name, slug: a.slug, breed: a.breed, status: a.status, photo: a.photos[0] ?? null, eid: a.eid } : null };
+  } catch (e) {
+    return { ok: false, error: fail(e).error };
+  }
+}
+
+export async function saveDeviceAction(input: unknown): Promise<{ ok: boolean; id?: string; error?: string }> {
+  try {
+    const user = await assertRole("vendedor");
+    const parsed = deviceInput.safeParse(input);
+    if (!parsed.success) return { ok: false, error: Object.values(zodErrors(parsed.error))[0] ?? "Revise los datos." };
+    const [row] = await db
+      .insert(t.devices)
+      .values({ ...parsed.data, createdBy: user.id, lastSeenAt: new Date() })
+      .returning({ id: t.devices.id });
+    await audit({ type: "user", id: user.id }, "device.create", { type: "device", id: row.id }, { kind: parsed.data.kind, transport: parsed.data.transport }, await ipHash());
+    revalidatePath("/admin", "layout");
+    return { ok: true, id: row.id };
+  } catch (e) {
+    return { ok: false, error: fail(e).error };
+  }
+}
+
+export async function deleteDeviceAction(id: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const user = await assertRole("vendedor");
+    const did = uuid.parse(id);
+    await db.delete(t.devices).where(eq(t.devices.id, did));
+    await audit({ type: "user", id: user.id }, "device.delete", { type: "device", id: did }, {}, await ipHash());
+    revalidatePath("/admin", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: fail(e).error };
+  }
+}

@@ -1,0 +1,38 @@
+/**
+ * Fábrica de conexión. Sin "server-only" para poder usarla desde scripts (migrar/sembrar).
+ *  - DATABASE_URL=postgres://…  → PostgreSQL real (producción) vía postgres.js
+ *  - sin DATABASE_URL          → PostgreSQL embebido (PGlite) en ./.data/pglite (desarrollo)
+ */
+import { mkdirSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { drizzle as drizzlePg } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema";
+
+export type Db = ReturnType<typeof drizzlePglite<typeof schema>>;
+
+export function isPostgresUrl(url = process.env.DATABASE_URL) {
+  return !!url && /^postgres(ql)?:\/\//.test(url);
+}
+
+export function createDb(): Db {
+  const url = process.env.DATABASE_URL;
+  if (isPostgresUrl(url)) {
+    const client = postgres(url!, {
+      max: 10,
+      idle_timeout: 20,
+      prepare: false,
+      ssl: process.env.NODE_ENV === "production" ? "require" : undefined,
+    });
+    // Ambos drivers exponen la misma API de consultas de Drizzle (pg-core).
+    return drizzlePg(client, { schema, casing: "snake_case" }) as unknown as Db;
+  }
+  if (process.env.NODE_ENV === "production" && !process.env.ALLOW_PGLITE_IN_PRODUCTION) {
+    throw new Error("DATABASE_URL es obligatorio en producción (PostgreSQL).");
+  }
+  const dir = process.env.PGLITE_DIR ?? "./.data/pglite";
+  mkdirSync(dir, { recursive: true });
+  const client = new PGlite(dir);
+  return drizzlePglite(client, { schema, casing: "snake_case" });
+}

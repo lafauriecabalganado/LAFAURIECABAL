@@ -1,0 +1,557 @@
+import "server-only";
+/**
+ * Capa de servicios: única puerta a la base de datos para el CRM (Server Actions),
+ * la API pública v1 y las páginas. La autorización se valida ANTES de llamar aquí.
+ */
+import { and, asc, count, desc, eq, gte, ilike, inArray, or, sql, sum, type SQL } from "drizzle-orm";
+import { db, t } from "@/db";
+import { syncCommission } from "./agents";
+import { slugify } from "@/lib/format";
+import type { AnimalInput, ClientInput } from "@/lib/validation";
+import type { z } from "zod";
+import type { breedInput, saleInput, interactionInput, inquiryInput } from "@/lib/validation";
+
+const like = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
+
+async function uniqueSlug(table: typeof t.animals | typeof t.breeds, base: string, excludeId?: string) {
+  const root = slugify(base) || "item";
+  let slug = root;
+  for (let i = 2; i < 500; i++) {
+    const rows = await db.select({ id: table.id }).from(table).where(eq(table.slug, slug)).limit(1);
+    if (!rows.length || rows[0].id === excludeId) return slug;
+    slug = `${root}-${i}`;
+  }
+  return `${root}-${Date.now()}`;
+}
+
+/* ──────────────────────────────── Razas ──────────────────────────────── */
+
+export async function listBreeds() {
+  const rows = await db
+    .select({
+      breed: t.breeds,
+      total: count(t.animals.id),
+      available: sql<number>`count(${t.animals.id}) filter (where ${t.animals.status} = 'disponible' and ${t.animals.published})`.mapWith(Number),
+    })
+    .from(t.breeds)
+    .leftJoin(t.animals, eq(t.animals.breedId, t.breeds.id))
+    .groupBy(t.breeds.id)
+    .orderBy(asc(t.breeds.sortOrder), asc(t.breeds.name));
+  return rows.map((r) => ({ ...r.breed, total: Number(r.total), available: r.available }));
+}
+
+export async function getBreedBySlug(slug: string) {
+  return db.query.breeds.findFirst({ where: eq(t.breeds.slug, slug) });
+}
+
+export async function getBreed(id: string) {
+  return db.query.breeds.findFirst({ where: eq(t.breeds.id, id) });
+}
+
+export async function saveBreed(data: z.infer<typeof breedInput>, id?: string) {
+  const slug = await uniqueSlug(t.breeds, data.slug || data.name, id);
+  const values = { ...data, slug, imageUrl: data.imageUrl ?? null };
+  if (id) {
+    const [row] = await db.update(t.breeds).set(values).where(eq(t.breeds.id, id)).returning();
+    return row;
+  }
+  const [row] = await db.insert(t.breeds).values(values).returning();
+  return row;
+}
+
+export async function deleteBreed(id: string) {
+  const [{ n }] = await db.select({ n: count() }).from(t.animals).where(eq(t.animals.breedId, id));
+  if (n > 0) throw new Error("No se puede eliminar: la raza tiene bovinos registrados.");
+  await db.delete(t.breeds).where(eq(t.breeds.id, id));
+}
+
+/* ──────────────────────────────── Bovinos ──────────────────────────────── */
+
+export type AnimalFilters = {
+  q?: string;
+  breed?: string; // slug o id
+  sex?: "macho" | "hembra";
+  productType?: string;
+  status?: string;
+  publishedOnly?: boolean;
+  featured?: boolean;
+  page?: number;
+  limit?: number;
+  sort?: "recientes" | "precio_asc" | "precio_desc" | "nombre";
+};
+
+export async function listAnimals(f: AnimalFilters = {}) {
+  const where: SQL[] = [];
+  if (f.publishedOnly) where.push(eq(t.animals.published, true));
+  if (f.featured) where.push(eq(t.animals.featured, true));
+  if (f.sex) where.push(eq(t.animals.sex, f.sex));
+  if (f.productType) where.push(sql`${t.animals.productType} = ${f.productType}`);
+  if (f.status) where.push(sql`${t.animals.status} = ${f.status}`);
+  if (f.breed) {
+    where.push(
+      /^[0-9a-f-]{36}$/.test(f.breed) ? eq(t.animals.breedId, f.breed) : eq(t.breeds.slug, f.breed),
+    );
+  }
+  if (f.q) {
+    const q = like(f.q);
+    where.push(
+      or(
+        ilike(t.animals.name, q),
+        ilike(t.animals.registration, q),
+        ilike(t.animals.traceId, q),
+        ilike(t.animals.eid, f.q.replace(/\D/g, "").length >= 6 ? like(f.q.replace(/\D/g, "")) : q),
+        ilike(t.animals.sireName, q),
+        ilike(t.animals.damName, q),
+        ilike(t.breeds.name, q),
+      )!,
+    );
+  }
+  const limit = f.limit ?? 24;
+  const page = f.page ?? 1;
+  const order =
+    f.sort === "precio_asc"
+      ? [sql`${t.animals.priceCop} asc nulls last`]
+      : f.sort === "precio_desc"
+        ? [sql`${t.animals.priceCop} desc nulls last`]
+        : f.sort === "nombre"
+          ? [asc(t.animals.name)]
+          : [desc(t.animals.featured), desc(t.animals.createdAt)];
+
+  const cond = where.length ? and(...where) : undefined;
+  const [rows, [{ total }]] = await Promise.all([
+    db
+      .select({ animal: t.animals, breed: { name: t.breeds.name, slug: t.breeds.slug, accent: t.breeds.accent, imageUrl: t.breeds.imageUrl } })
+      .from(t.animals)
+      .innerJoin(t.breeds, eq(t.breeds.id, t.animals.breedId))
+      .where(cond)
+      .orderBy(...order)
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db
+      .select({ total: count() })
+      .from(t.animals)
+      .innerJoin(t.breeds, eq(t.breeds.id, t.animals.breedId))
+      .where(cond),
+  ]);
+  return {
+    items: rows.map((r) => ({ ...r.animal, breed: r.breed })),
+    total: Number(total),
+    page,
+    limit,
+    pages: Math.max(1, Math.ceil(Number(total) / limit)),
+  };
+}
+
+export type AnimalWithBreed = Awaited<ReturnType<typeof listAnimals>>["items"][number];
+
+export async function getAnimal(idOrSlug: string, opts: { publishedOnly?: boolean } = {}) {
+  const isId = /^[0-9a-f-]{36}$/.test(idOrSlug);
+  const row = await db.query.animals.findFirst({
+    where: and(
+      isId ? eq(t.animals.id, idOrSlug) : eq(t.animals.slug, idOrSlug),
+      opts.publishedOnly ? eq(t.animals.published, true) : undefined,
+    ),
+    with: { breed: true },
+  });
+  return row ?? null;
+}
+
+export async function saveAnimal(data: AnimalInput, userId: string | null, id?: string) {
+  const slug = await uniqueSlug(t.animals, data.slug || `${data.name} ${data.registration ?? ""}`, id);
+  const values = {
+    ...data,
+    slug,
+    weightKg: data.weightKg == null ? null : String(data.weightKg),
+  };
+  if (id) {
+    const [row] = await db.update(t.animals).set(values).where(eq(t.animals.id, id)).returning();
+    return row;
+  }
+  const [row] = await db.insert(t.animals).values({ ...values, createdBy: userId }).returning();
+  return row;
+}
+
+export async function deleteAnimal(id: string) {
+  const [{ n }] = await db.select({ n: count() }).from(t.sales).where(eq(t.sales.animalId, id));
+  if (n > 0) {
+    // Con ventas asociadas no se borra (trazabilidad): se despublica.
+    await db.update(t.animals).set({ published: false, status: "no_disponible" }).where(eq(t.animals.id, id));
+    return { archived: true };
+  }
+  await db.delete(t.animals).where(eq(t.animals.id, id));
+  return { archived: false };
+}
+
+/* ──────────────────────────────── Clientes ──────────────────────────────── */
+
+export async function listClients(f: { q?: string; status?: string; page?: number; limit?: number } = {}) {
+  const where: SQL[] = [];
+  if (f.status) where.push(sql`${t.clients.status} = ${f.status}`);
+  if (f.q) {
+    const q = like(f.q);
+    where.push(
+      or(
+        ilike(t.clients.fullName, q),
+        ilike(t.clients.email, q),
+        ilike(t.clients.docNumber, q),
+        ilike(t.clients.farmName, q),
+        ilike(t.clients.city, q),
+        ilike(t.clients.phone, q),
+      )!,
+    );
+  }
+  const limit = f.limit ?? 30;
+  const page = f.page ?? 1;
+  const cond = where.length ? and(...where) : undefined;
+  const totalSpent = sql<number>`coalesce(sum(${t.sales.priceCop} * ${t.sales.quantity}) filter (where ${t.sales.status} in ('pagada','entregada')), 0)`.mapWith(Number);
+  const [rows, [{ total }]] = await Promise.all([
+    db
+      .select({ client: t.clients, purchases: count(t.sales.id), totalSpent })
+      .from(t.clients)
+      .leftJoin(t.sales, eq(t.sales.clientId, t.clients.id))
+      .where(cond)
+      .groupBy(t.clients.id)
+      .orderBy(desc(t.clients.updatedAt))
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db.select({ total: count() }).from(t.clients).where(cond),
+  ]);
+  return {
+    items: rows.map((r) => ({ ...r.client, purchases: Number(r.purchases), totalSpent: r.totalSpent })),
+    total: Number(total),
+    page,
+    limit,
+    pages: Math.max(1, Math.ceil(Number(total) / limit)),
+  };
+}
+
+export async function getClient(id: string) {
+  return db.query.clients.findFirst({
+    where: eq(t.clients.id, id),
+    with: {
+      sales: {
+        with: { animal: { columns: { id: true, name: true, slug: true, registration: true } }, commission: true, agent: { columns: { id: true, fullName: true } } },
+        orderBy: desc(t.sales.saleDate),
+      },
+      agent: { columns: { id: true, fullName: true, code: true } },
+      interactions: { with: { user: { columns: { name: true } } }, orderBy: desc(t.interactions.createdAt) },
+    },
+  });
+}
+
+export async function saveClient(data: ClientInput, userId: string | null, id?: string) {
+  const values = {
+    ...data,
+    docType: data.docType ?? null,
+    email: data.email ?? null,
+    dataConsentAt: data.dataConsent ? new Date() : null,
+  };
+  if (id) {
+    const prev = await db.query.clients.findFirst({ where: eq(t.clients.id, id), columns: { dataConsent: true, dataConsentAt: true } });
+    if (prev?.dataConsent && data.dataConsent) values.dataConsentAt = prev.dataConsentAt;
+    const [row] = await db.update(t.clients).set(values).where(eq(t.clients.id, id)).returning();
+    return row;
+  }
+  const [row] = await db.insert(t.clients).values({ ...values, ownerId: userId }).returning();
+  return row;
+}
+
+export async function deleteClient(id: string) {
+  const [{ n }] = await db.select({ n: count() }).from(t.sales).where(eq(t.sales.clientId, id));
+  if (n > 0) throw new Error("El cliente tiene ventas registradas; márquelo como inactivo.");
+  await db.delete(t.clients).where(eq(t.clients.id, id));
+}
+
+export async function addInteraction(data: z.infer<typeof interactionInput>, userId: string) {
+  const [row] = await db.insert(t.interactions).values({ ...data, userId }).returning();
+  await db.update(t.clients).set({ updatedAt: new Date() }).where(eq(t.clients.id, data.clientId));
+  return row;
+}
+
+/* ──────────────────────────────── Ventas ──────────────────────────────── */
+
+export async function listSales(f: { status?: string; clientId?: string; agentId?: string; page?: number; limit?: number } = {}) {
+  const where: SQL[] = [];
+  if (f.status) where.push(sql`${t.sales.status} = ${f.status}`);
+  if (f.clientId) where.push(eq(t.sales.clientId, f.clientId));
+  if (f.agentId) where.push(eq(t.sales.agentId, f.agentId));
+  const limit = f.limit ?? 50;
+  const page = f.page ?? 1;
+  const cond = where.length ? and(...where) : undefined;
+  const [rows, [{ total }]] = await Promise.all([
+    db
+      .select({
+        sale: t.sales,
+        client: { id: t.clients.id, fullName: t.clients.fullName },
+        animal: { id: t.animals.id, name: t.animals.name, registration: t.animals.registration, productType: t.animals.productType },
+        agent: { id: t.agents.id, fullName: t.agents.fullName },
+        commission: { id: t.commissions.id, amountCop: t.commissions.amountCop, rateBps: t.commissions.rateBps, status: t.commissions.status },
+      })
+      .from(t.sales)
+      .innerJoin(t.clients, eq(t.clients.id, t.sales.clientId))
+      .innerJoin(t.animals, eq(t.animals.id, t.sales.animalId))
+      .leftJoin(t.agents, eq(t.agents.id, t.sales.agentId))
+      .leftJoin(t.commissions, eq(t.commissions.saleId, t.sales.id))
+      .where(cond)
+      .orderBy(desc(t.sales.saleDate), desc(t.sales.createdAt))
+      .limit(limit)
+      .offset((page - 1) * limit),
+    db.select({ total: count() }).from(t.sales).where(cond),
+  ]);
+  return {
+    items: rows.map((r) => ({ ...r.sale, client: r.client, animal: r.animal, agent: r.agent, commission: r.commission })),
+    total: Number(total),
+    page,
+    limit,
+  };
+}
+
+export async function saveSale(input: z.infer<typeof saleInput>, userId: string | null, id?: string) {
+  return db.transaction(async (tx) => {
+    const { commissionPct, ...data } = input;
+    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, data.animalId) });
+    if (!animal) throw new Error("Bovino no encontrado.");
+    const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true } });
+    if (!client) throw new Error("Cliente no encontrado.");
+    // Comisionista: el elegido; si no se indicó, el de la venta anterior o el que trajo al cliente.
+    let agentId = data.agentId;
+    if (agentId === undefined) {
+      const prev = id ? await tx.query.sales.findFirst({ where: eq(t.sales.id, id), columns: { agentId: true } }) : null;
+      agentId = prev ? prev.agentId : client.agentId;
+    }
+    const values = { ...data, agentId: agentId ?? null };
+    const [row] = id
+      ? await tx.update(t.sales).set(values).where(eq(t.sales.id, id)).returning()
+      : await tx.insert(t.sales).values({ ...values, createdBy: userId }).returning();
+    await syncCommission(tx, row, commissionPct);
+
+    // Sincroniza inventario: ejemplares únicos cambian de estado; pajillas/embriones descuentan unidades.
+    if (animal.productType === "ejemplar" || animal.productType === "prenez") {
+      const status =
+        data.status === "cancelada" ? "disponible" : data.status === "cotizada" ? animal.status : data.status === "reservada" ? "reservado" : "vendido";
+      await tx.update(t.animals).set({ status }).where(eq(t.animals.id, animal.id));
+    } else if (!id && animal.units != null && data.status !== "cancelada" && data.status !== "cotizada") {
+      const left = Math.max(0, animal.units - data.quantity);
+      await tx
+        .update(t.animals)
+        .set({ units: left, status: left === 0 ? "vendido" : animal.status })
+        .where(eq(t.animals.id, animal.id));
+    }
+    // Un comprador pasa a cliente activo.
+    if (data.status === "pagada" || data.status === "entregada") {
+      await tx.update(t.clients).set({ status: "activo" }).where(eq(t.clients.id, data.clientId));
+    }
+    return row;
+  });
+}
+
+/* ──────────────────────────────── Consultas web ──────────────────────────────── */
+
+export async function createInquiry(data: z.infer<typeof inquiryInput>, agentId: string | null = null) {
+  const { website: _hp, ...rest } = data;
+  void _hp;
+  const [row] = await db
+    .insert(t.inquiries)
+    .values({ ...rest, animalId: rest.animalId ?? null, agentId })
+    .returning();
+  return row;
+}
+
+export async function listInquiries(status?: string) {
+  return db.query.inquiries.findMany({
+    where: status ? sql`${t.inquiries.status} = ${status}` : undefined,
+    with: { animal: { columns: { name: true, slug: true } }, agent: { columns: { id: true, fullName: true } } },
+    orderBy: desc(t.inquiries.createdAt),
+    limit: 200,
+  });
+}
+
+/** Convierte una consulta web en cliente (prospecto) del CRM, sin duplicar por correo. */
+export async function convertInquiry(id: string, userId: string) {
+  return db.transaction(async (tx) => {
+    const inq = await tx.query.inquiries.findFirst({ where: eq(t.inquiries.id, id) });
+    if (!inq) throw new Error("Consulta no encontrada.");
+    let client = await tx.query.clients.findFirst({ where: eq(t.clients.email, inq.email) });
+    if (!client) {
+      [client] = await tx
+        .insert(t.clients)
+        .values({
+          fullName: inq.name,
+          email: inq.email,
+          phone: inq.phone,
+          city: inq.city,
+          source: inq.agentId ? "referido" : "web",
+          status: "prospecto",
+          agentId: inq.agentId,
+          dataConsent: inq.dataConsent,
+          dataConsentAt: inq.dataConsent ? inq.createdAt : null,
+          ownerId: userId,
+        })
+        .returning();
+    } else if (inq.agentId && !client.agentId) {
+      [client] = await tx.update(t.clients).set({ agentId: inq.agentId }).where(eq(t.clients.id, client.id)).returning();
+    }
+    await tx.insert(t.interactions).values({
+      clientId: client.id,
+      type: "nota",
+      summary: `Consulta web: ${inq.message}`,
+      userId,
+    });
+    await tx.update(t.inquiries).set({ status: "convertida", clientId: client.id }).where(eq(t.inquiries.id, id));
+    return client;
+  });
+}
+
+/* ──────────────────────────────── Tablero y analítica ──────────────────────────────── */
+
+export async function dashboardStats() {
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const [inv, cli, inq, salesMonth, pipeline] = await Promise.all([
+    db
+      .select({
+        total: count(),
+        disponibles: sql<number>`count(*) filter (where ${t.animals.status} = 'disponible')`.mapWith(Number),
+        reservados: sql<number>`count(*) filter (where ${t.animals.status} = 'reservado')`.mapWith(Number),
+      })
+      .from(t.animals),
+    db
+      .select({
+        total: count(),
+        activos: sql<number>`count(*) filter (where ${t.clients.status} = 'activo')`.mapWith(Number),
+        prospectos: sql<number>`count(*) filter (where ${t.clients.status} = 'prospecto')`.mapWith(Number),
+      })
+      .from(t.clients),
+    db.select({ n: count() }).from(t.inquiries).where(eq(t.inquiries.status, "nueva")),
+    db
+      .select({ n: count(), value: sum(sql`${t.sales.priceCop} * ${t.sales.quantity}`).mapWith(Number) })
+      .from(t.sales)
+      .where(and(inArray(t.sales.status, ["pagada", "entregada"]), gte(t.sales.saleDate, monthStart.toISOString().slice(0, 10)))),
+    db
+      .select({ value: sum(sql`${t.sales.priceCop} * ${t.sales.quantity}`).mapWith(Number) })
+      .from(t.sales)
+      .where(inArray(t.sales.status, ["cotizada", "reservada"])),
+  ]);
+  return {
+    inventory: inv[0],
+    clients: cli[0],
+    newInquiries: Number(inq[0].n),
+    salesMonth: { count: Number(salesMonth[0].n), value: salesMonth[0].value ?? 0 },
+    pipelineValue: pipeline[0].value ?? 0,
+  };
+}
+
+export async function analyticsSummary(days = 30) {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const ev = t.analyticsEvents;
+  const [totals, topPages, topAnimals, topBreeds, devices, daily, sources] = await Promise.all([
+    db
+      .select({
+        views: sql<number>`count(*) filter (where ${ev.type} = 'page_view')`.mapWith(Number),
+        visitors: sql<number>`count(distinct ${ev.visitorId})`.mapWith(Number),
+        sessions: sql<number>`count(distinct ${ev.sessionId})`.mapWith(Number),
+        installs: sql<number>`count(*) filter (where ${ev.type} = 'install')`.mapWith(Number),
+        pwaSessions: sql<number>`count(distinct ${ev.sessionId}) filter (where ${ev.standalone})`.mapWith(Number),
+        avgDuration: sql<number>`coalesce(avg(${ev.durationMs}) filter (where ${ev.type} = 'page_leave'), 0)`.mapWith(Number),
+      })
+      .from(ev)
+      .where(gte(ev.createdAt, since)),
+    db
+      .select({ path: ev.path, views: count() })
+      .from(ev)
+      .where(and(eq(ev.type, "page_view"), gte(ev.createdAt, since)))
+      .groupBy(ev.path)
+      .orderBy(desc(count()))
+      .limit(10),
+    db
+      .select({ id: t.animals.id, name: t.animals.name, slug: t.animals.slug, views: count() })
+      .from(ev)
+      .innerJoin(t.animals, sql`${t.animals.id}::text = ${ev.entityId}`)
+      .where(and(eq(ev.type, "animal_view"), gte(ev.createdAt, since)))
+      .groupBy(t.animals.id)
+      .orderBy(desc(count()))
+      .limit(10),
+    db
+      .select({ name: t.breeds.name, slug: t.breeds.slug, views: count() })
+      .from(ev)
+      .innerJoin(t.breeds, sql`${t.breeds.id}::text = ${ev.entityId}`)
+      .where(and(eq(ev.type, "breed_view"), gte(ev.createdAt, since)))
+      .groupBy(t.breeds.id)
+      .orderBy(desc(count()))
+      .limit(10),
+    db
+      .select({ device: ev.device, n: sql<number>`count(distinct ${ev.sessionId})`.mapWith(Number) })
+      .from(ev)
+      .where(gte(ev.createdAt, since))
+      .groupBy(ev.device),
+    db
+      .select({
+        day: sql<string>`to_char(date_trunc('day', ${ev.createdAt} at time zone 'America/Bogota'), 'YYYY-MM-DD')`,
+        views: count(),
+      })
+      .from(ev)
+      .where(and(eq(ev.type, "page_view"), gte(ev.createdAt, since)))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`),
+    db
+      .select({ source: sql<string>`coalesce(${ev.utmSource}, nullif(split_part(split_part(${ev.referrer}, '://', 2), '/', 1), ''), 'directo')`, n: count() })
+      .from(ev)
+      .where(and(eq(ev.type, "page_view"), gte(ev.createdAt, since)))
+      .groupBy(sql`1`)
+      .orderBy(desc(count()))
+      .limit(8),
+  ]);
+  return {
+    days,
+    totals: totals[0],
+    topPages: topPages.map((r) => ({ ...r, views: Number(r.views) })),
+    topAnimals: topAnimals.map((r) => ({ ...r, views: Number(r.views) })),
+    topBreeds: topBreeds.map((r) => ({ ...r, views: Number(r.views) })),
+    devices,
+    daily: daily.map((r) => ({ ...r, views: Number(r.views) })),
+    sources: sources.map((r) => ({ ...r, n: Number(r.n) })),
+  };
+}
+
+/* ─────────────────────────── Dispositivos y lecturas ─────────────────────────── */
+
+/** Busca un bovino por cualquier identificador leído: chip, ICA/SINIGAN, registro o código de la ficha. */
+export async function findAnimalByCode(code: string) {
+  const v = code.trim();
+  if (!v) return null;
+  const digits = v.replace(/\D/g, "");
+  const conds: SQL[] = [eq(t.animals.traceId, v), eq(t.animals.registration, v), eq(t.animals.slug, v.toLowerCase())];
+  if (digits.length === 15) conds.push(eq(t.animals.eid, digits));
+  if (/^[0-9a-f-]{36}$/i.test(v)) conds.push(eq(t.animals.id, v));
+  // Códigos QR del propio sitio: …/catalogo/<slug>
+  const m = /\/catalogo\/([\w-]+)/.exec(v);
+  if (m) conds.push(eq(t.animals.slug, m[1]));
+  const [row] = await db
+    .select({ id: t.animals.id, name: t.animals.name, slug: t.animals.slug, eid: t.animals.eid, status: t.animals.status, photos: t.animals.photos, breed: t.breeds.name })
+    .from(t.animals)
+    .innerJoin(t.breeds, eq(t.animals.breedId, t.breeds.id))
+    .where(or(...conds))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function recordReading(r: { value: string; raw?: string | null; kind: string; deviceId?: string | null; userId?: string | null; source?: string }) {
+  const animal = await findAnimalByCode(r.value);
+  const [row] = await db
+    .insert(t.deviceReadings)
+    .values({ value: r.value, raw: r.raw ?? null, kind: r.kind, deviceId: r.deviceId ?? null, userId: r.userId ?? null, animalId: animal?.id ?? null, source: r.source ?? "app" })
+    .returning();
+  if (r.deviceId) await db.update(t.devices).set({ lastSeenAt: new Date() }).where(eq(t.devices.id, r.deviceId));
+  return { reading: row, animal };
+}
+
+export async function listReadings(limit = 50) {
+  return db
+    .select({ id: t.deviceReadings.id, kind: t.deviceReadings.kind, value: t.deviceReadings.value, source: t.deviceReadings.source, createdAt: t.deviceReadings.createdAt, device: t.devices.name, animalName: t.animals.name, animalId: t.animals.id })
+    .from(t.deviceReadings)
+    .leftJoin(t.devices, eq(t.deviceReadings.deviceId, t.devices.id))
+    .leftJoin(t.animals, eq(t.deviceReadings.animalId, t.animals.id))
+    .orderBy(desc(t.deviceReadings.createdAt))
+    .limit(limit);
+}

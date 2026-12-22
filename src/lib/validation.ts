@@ -1,0 +1,286 @@
+/**
+ * Esquemas de validación (Zod) compartidos por el CRM, la API y los formularios públicos.
+ * Toda entrada externa se valida aquí antes de tocar la base de datos.
+ */
+import { z } from "zod";
+import { todayBogota } from "./format";
+import { normalizeEid } from "./devices/parse";
+
+// Mensajes de validación en español.
+z.config(z.locales.es());
+
+const text = (max: number) => z.string().trim().max(max);
+const optText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .nullable()
+    .transform((v) => (v ? v : null));
+const optNumber = z.preprocess(
+  (v) => (v === "" || v == null ? null : typeof v === "string" ? Number(v.replace(/[^\d.-]/g, "")) : v),
+  z.number().finite().nullable(),
+);
+const optInt = z.preprocess(
+  (v) => (v === "" || v == null ? null : Number(v)),
+  z.number().int().min(0).max(1_000_000).nullable(),
+);
+const optDate = z.preprocess(
+  (v) => (v === "" || v == null ? null : v),
+  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)").nullable(),
+);
+const bool = z.preprocess((v) => v === true || v === "on" || v === "true" || v === "1", z.boolean());
+const photoUrl = z
+  .string()
+  .trim()
+  .refine((v) => v.startsWith("/uploads/") || /^https:\/\//.test(v), "Use una URL https o una imagen subida");
+const videoUrl = z
+  .string()
+  .trim()
+  .refine((v) => /^\/uploads\/[0-9a-f-]{36}\.(mp4|webm|mov)$/.test(v) || /^https:\/\//.test(v), "Use un video subido o una URL https");
+
+export const depSchema = z
+  .object({
+    pesoNacer: optNumber,
+    pesoDestete: optNumber,
+    peso18m: optNumber,
+    circunferenciaEscrotal: optNumber,
+    leche: optNumber,
+    areaOjoLomo: optNumber,
+    precision: optNumber,
+  })
+  .partial()
+  .transform((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as Record<string, number>);
+
+export const animalInput = z.object({
+  name: text(120).min(2, "Nombre requerido"),
+  slug: optText(90),
+  registration: optText(40),
+  traceId: optText(40),
+  eid: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v ? normalizeEid(v) : null))
+    .refine((v) => v == null || /^\d{15}$/.test(v), "El chip debe tener 15 dígitos (ISO 11784)"),
+  breedId: z.string().uuid("Seleccione una raza"),
+  sex: z.enum(["macho", "hembra"]),
+  category: z.enum(["toro", "vaca", "novilla", "novillo", "ternero", "ternera", "donadora"]),
+  productType: z.enum(["ejemplar", "embrion", "pajilla", "prenez"]).default("ejemplar"),
+  status: z.enum(["disponible", "reservado", "vendido", "no_disponible"]).default("disponible"),
+  birthDate: optDate,
+  color: optText(60),
+  weightKg: optNumber.pipe(z.number().min(0).max(2000).nullable()),
+  sireName: optText(120),
+  sireRegistration: optText(40),
+  damName: optText(120),
+  damRegistration: optText(40),
+  dep: depSchema.default({}),
+  priceCop: optNumber.pipe(z.number().int().min(0).max(1e13).nullable()),
+  units: optInt,
+  location: optText(120),
+  description: optText(4000),
+  photos: z.array(photoUrl).max(12).default([]),
+  videos: z.array(videoUrl).max(6).default([]),
+  published: bool.default(true),
+  featured: bool.default(false),
+});
+export type AnimalInput = z.infer<typeof animalInput>;
+
+export const breedInput = z.object({
+  name: text(80).min(2),
+  slug: optText(80),
+  origin: optText(120),
+  aptitude: z.enum(["carne", "leche", "doble_proposito"]),
+  summary: optText(300),
+  description: optText(4000),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#c8a15a"),
+  imageUrl: photoUrl.optional().nullable().or(z.literal("").transform(() => null)),
+  featured: bool.default(false),
+  sortOrder: optInt.transform((v) => v ?? 0),
+});
+
+const phone = z
+  .string()
+  .trim()
+  .max(30)
+  .regex(/^[+\d\s()-]*$/, "Teléfono inválido")
+  .optional()
+  .nullable()
+  .transform((v) => (v ? v : null));
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(160)
+  .email("Correo inválido");
+
+/** Porcentaje 0–30 con hasta 2 decimales, aceptando coma decimal. Se guarda en puntos básicos. */
+const pct = z.preprocess(
+  (v) => (v === "" || v == null ? undefined : typeof v === "string" ? Number(v.replace(",", ".")) : v),
+  z.number({ error: "Porcentaje inválido" }).min(0, "Mínimo 0 %").max(30, "Máximo 30 %"),
+);
+export const toBps = (pctValue: number) => Math.round(pctValue * 100);
+
+export const clientInput = z.object({
+  type: z.enum(["persona", "empresa"]).default("persona"),
+  fullName: text(160).min(2, "Nombre requerido"),
+  docType: z.enum(["CC", "NIT", "CE", "PAS", "OTRO"]).optional().nullable().or(z.literal("").transform(() => null)),
+  docNumber: optText(30),
+  email: email.optional().nullable().or(z.literal("").transform(() => null)),
+  phone,
+  city: optText(80),
+  department: optText(80),
+  country: text(60).default("Colombia"),
+  farmName: optText(120),
+  interests: z.array(text(60)).max(20).default([]),
+  status: z.enum(["prospecto", "activo", "inactivo"]).default("prospecto"),
+  source: z.enum(["web", "feria", "subasta", "referido", "redes", "otro"]).default("otro"),
+  notes: optText(4000),
+  dataConsent: bool.default(false),
+  agentId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
+});
+export type ClientInput = z.infer<typeof clientInput>;
+
+export const saleInput = z.object({
+  clientId: z.string().uuid("Seleccione un cliente"),
+  animalId: z.string().uuid("Seleccione un bovino / producto"),
+  quantity: optInt.transform((v) => v ?? 1).pipe(z.number().int().min(1)),
+  priceCop: optNumber.pipe(z.number().int().min(0).max(1e13)),
+  status: z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]).default("cotizada"),
+  saleDate: optDate.transform((v) => v ?? todayBogota()),
+  paymentMethod: optText(60),
+  notes: optText(2000),
+  /** Comisionista. Si no se envía, se usa el que trajo al cliente; "" o null = sin comisión. */
+  agentId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
+  /** % de comisión para esta venta (p. ej. 3 o 2,5). Si no se envía, el % del comisionista. */
+  commissionPct: pct.optional(),
+});
+
+export const interactionInput = z.object({
+  clientId: z.string().uuid(),
+  type: z.enum(["llamada", "whatsapp", "email", "visita", "reunion", "nota"]),
+  summary: text(2000).min(2, "Escriba un resumen"),
+  nextFollowUp: optDate,
+});
+
+export const inquiryInput = z.object({
+  name: text(120).min(2, "Escriba su nombre"),
+  email,
+  phone,
+  city: optText(80),
+  message: text(2000).min(5, "Cuéntenos qué busca"),
+  animalId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
+  dataConsent: bool.refine((v) => v, "Debe autorizar el tratamiento de datos"),
+  /** Campo trampa anti-bots: debe llegar vacío. */
+  website: z.string().max(0).optional().or(z.literal("")),
+});
+
+export const AGENT_CODE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/;
+export const agentInput = z.object({
+  fullName: text(120).min(3, "Nombre requerido"),
+  code: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(AGENT_CODE, "Use de 3 a 24 letras minúsculas, números o guiones (sin tildes ni espacios)"),
+  docType: z.enum(["CC", "NIT", "CE", "PAS", "OTRO"]).optional().nullable().or(z.literal("").transform(() => null)),
+  docNumber: optText(30),
+  phone,
+  email: email.optional().nullable().or(z.literal("").transform(() => null)),
+  city: optText(80),
+  commissionPct: pct.default(3),
+  payoutInfo: optText(300),
+  notes: optText(2000),
+  active: bool.default(false),
+  dataConsent: bool.refine((v) => v, "Debe contar con la autorización de tratamiento de datos"),
+});
+
+export const API_SCOPES = [
+  "breeds:read",
+  "animals:read",
+  "animals:write",
+  "clients:read",
+  "clients:write",
+  "sales:read",
+  "sales:write",
+  "inquiries:read",
+  "analytics:read",
+  "readings:read",
+  "readings:write",
+  "agents:read",
+  "commissions:read",
+] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+export const apiKeyInput = z.object({
+  name: text(80).min(2),
+  scopes: z.array(z.enum(API_SCOPES)).min(1, "Seleccione al menos un permiso"),
+  expiresInDays: optInt,
+});
+
+export const listQuery = z.object({
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
+
+export const trackInput = z.object({
+  type: z.enum(["page_view", "animal_view", "breed_view", "cta_click", "install", "page_leave"]),
+  path: z.string().max(300).startsWith("/"),
+  entityId: z.string().max(80).optional().nullable(),
+  referrer: z.string().max(500).optional().nullable(),
+  utmSource: z.string().max(80).optional().nullable(),
+  utmMedium: z.string().max(80).optional().nullable(),
+  utmCampaign: z.string().max(80).optional().nullable(),
+  standalone: z.boolean().optional(),
+  durationMs: z.number().int().min(0).max(86_400_000).optional().nullable(),
+});
+
+/** Convierte FormData (con campos dep.* y photos[]) en objeto plano para Zod. */
+export function formToObject(fd: FormData) {
+  const out: Record<string, unknown> = {};
+  const dep: Record<string, unknown> = {};
+  for (const [k, v] of fd.entries()) {
+    if (typeof v !== "string") continue;
+    if (k.startsWith("$ACTION")) continue;
+    if (k.startsWith("dep.")) dep[k.slice(4)] = v;
+    else if (k === "photos" || k === "videos" || k === "interests" || k === "scopes") {
+      const arr = (out[k] as string[]) ?? [];
+      for (const part of v.split(/\n|,/).map((s) => s.trim()).filter(Boolean)) arr.push(part);
+      out[k] = arr;
+    } else out[k] = v;
+  }
+  if (Object.keys(dep).length) out.dep = dep;
+  return out;
+}
+
+export function zodErrors(e: z.ZodError) {
+  const fields: Record<string, string> = {};
+  for (const issue of e.issues) {
+    const key = issue.path.join(".");
+    if (!fields[key]) fields[key] = issue.message;
+  }
+  return fields;
+}
+
+export const DEVICE_KINDS = ["rfid", "barcode", "scale", "nfc"] as const;
+export const DEVICE_TRANSPORTS = ["ble", "bt_serial", "usb_serial", "hid", "camera", "nfc", "api"] as const;
+
+export const deviceInput = z.object({
+  name: text(80).min(2, "Póngale un nombre al dispositivo"),
+  kind: z.enum(DEVICE_KINDS),
+  transport: z.enum(DEVICE_TRANSPORTS),
+  profile: text(40).default("generic"),
+  config: z.record(z.string().max(40), z.union([z.string().max(120), z.number(), z.boolean()])).default({}),
+});
+export type DeviceInput = z.infer<typeof deviceInput>;
+
+export const readingInput = z.object({
+  value: text(200).min(1),
+  raw: z.string().max(500).optional().nullable(),
+  kind: z.enum(["eid", "barcode", "weight", "text"]).optional(),
+  deviceId: z.string().uuid().optional().nullable(),
+});
