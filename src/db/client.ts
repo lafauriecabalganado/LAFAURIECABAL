@@ -20,10 +20,12 @@ export function createDb(): Db {
   const url = process.env.DATABASE_URL;
   if (isPostgresUrl(url)) {
     const client = postgres(url!, {
-      max: 10,
+      // En Vercel cada función abre pocas conexiones: el pooler de Supabase reparte el resto.
+      max: process.env.VERCEL ? 1 : 10,
       idle_timeout: 20,
       prepare: false,
-      ssl: process.env.NODE_ENV === "production" ? "require" : undefined,
+      // SSL siempre fuera de la máquina local (también al migrar durante la compilación en Vercel).
+      ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(url!) ? undefined : "require",
     });
     // Ambos drivers exponen la misma API de consultas de Drizzle (pg-core).
     return drizzlePg(client, { schema, casing: "snake_case" }) as unknown as Db;

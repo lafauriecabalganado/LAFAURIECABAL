@@ -5,6 +5,7 @@ import { once } from "node:events";
 import path from "node:path";
 import { LIMITS, sniff, type MediaKind } from "@/lib/media";
 import { getCurrentUser, hasRole } from "@/server/session";
+import { confirmUpload, remoteStorage, signUpload } from "@/server/storage";
 
 /**
  * Subida de fotos y videos del CRM.
@@ -28,6 +29,24 @@ export async function POST(req: Request) {
   if (!hasRole(user, "vendedor")) return json({ error: "Sin permiso para subir archivos." }, 403);
 
   const want = new URL(req.url).searchParams.get("kind") as MediaKind | null;
+
+  // 3. Producción (Supabase Storage): firmar la subida directa o confirmarla.
+  if (req.headers.get("content-type")?.startsWith("application/json")) {
+    if (!remoteStorage()) return json({ mode: "local" });
+    const body = (await req.json().catch(() => null)) as { action?: string; type?: string; size?: number; path?: string } | null;
+    if (body?.action === "sign") {
+      const r = await signUpload({ type: String(body.type ?? ""), size: Number(body.size), want });
+      return r.ok ? json({ mode: "signed", uploadUrl: r.uploadUrl, path: r.path }) : json({ error: r.error }, r.status);
+    }
+    if (body?.action === "confirm") {
+      const r = await confirmUpload(String(body.path ?? ""), want);
+      return r.ok ? json({ url: r.url, kind: r.kind, size: r.size }, 201) : json({ error: r.error }, r.status);
+    }
+    return json({ error: "Solicitud no válida." }, 400);
+  }
+  if (remoteStorage()) return json({ error: "Use la subida directa." }, 400);
+
+  // 4. Desarrollo: el archivo llega en el cuerpo y se guarda en disco.
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > LIMITS.video) return json({ error: "El archivo supera 300 MB." }, 413);
   if (!req.body) return json({ error: "Archivo vacío." }, 400);

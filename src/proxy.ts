@@ -21,6 +21,13 @@ export function proxy(request: NextRequest) {
 
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
+  const storageOrigin = (() => {
+    try {
+      return process.env.SUPABASE_URL ? new URL(process.env.SUPABASE_URL).origin : "";
+    } catch {
+      return "";
+    }
+  })();
   const csp = [
     `default-src 'self'`,
     // 'wasm-unsafe-eval': solo permite compilar WebAssembly (lector de códigos por cámara), no eval de JS.
@@ -29,7 +36,8 @@ export function proxy(request: NextRequest) {
     `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' blob: data: https:`,
     `font-src 'self' data:`,
-    `connect-src 'self'${isDev ? " ws:" : ""}`,
+    // Subida directa de fotos y videos a Supabase Storage (producción).
+    `connect-src 'self'${storageOrigin ? ` ${storageOrigin}` : ""}${isDev ? " ws:" : ""}`,
     `media-src 'self' blob: https:`,
     `worker-src 'self' blob:`,
     `manifest-src 'self'`,

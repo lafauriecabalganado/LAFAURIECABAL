@@ -76,7 +76,7 @@ async function main() {
   const existing = await db.query.user.findFirst({ where: eq(t.user.email, email) });
   if (!existing) {
     if (!password || password.length < 12) {
-      throw new Error("Defina SEED_ADMIN_PASSWORD (mín. 12 caracteres) en .env.local antes de sembrar.");
+      throw new Error("Defina SEED_ADMIN_PASSWORD (mín. 12 caracteres) en .env.local o en las variables de Vercel antes de sembrar.");
     }
     const id = randomUUID();
     await db.insert(t.user).values({ id, name: process.env.SEED_ADMIN_NAME ?? "Administrador", email, emailVerified: true, role: "admin" });

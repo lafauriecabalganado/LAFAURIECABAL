@@ -127,12 +127,23 @@ Vinculación de lectores de chips, códigos, básculas y NFC directamente desde 
 
 > Aviso: si la carpeta del proyecto está en *Documentos* con iCloud activado, macOS crea copias «archivo 2» que corrompen `.next` y la base de datos local. Mueva el proyecto fuera de iCloud, por ejemplo a `~/Developer`.
 
-## Producción (recomendado)
+## Producción: Vercel + Supabase
 
-1. **Hosting:** Vercel (o cualquier servidor Node 20+). **Base de datos:** PostgreSQL gestionado (Supabase, Neon o AWS RDS) con SSL → `DATABASE_URL`.
-2. Variables: `BETTER_AUTH_SECRET` (≥32 car.), `BETTER_AUTH_URL` y `NEXT_PUBLIC_SITE_URL` con el dominio https, `ANALYTICS_SALT`.
-3. `npm run db:migrate` contra la base de producción y luego `npm run db:seed` una vez.
-4. **Fotos:** en servidores sin disco persistente (Vercel) cambie el almacenamiento de `uploadPhotoAction` a S3 / Cloudflare R2 / Vercel Blob.
+1. **Variables en Vercel** (Settings › Environment Variables, entorno *Production*):
+
+   | Variable | Valor |
+   |---|---|
+   | `DATABASE_URL` | Supabase › Connect › **Transaction pooler** (puerto 6543), con la contraseña de la base de datos |
+   | `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
+   | `SUPABASE_SECRET_KEY` | Supabase › Project Settings › API Keys › *Secret key* (solo servidor) |
+   | `BETTER_AUTH_SECRET` | ≥ 32 caracteres aleatorios (`openssl rand -base64 48`) |
+   | `ANALYTICS_SALT` | `openssl rand -hex 32` |
+   | `NEXT_PUBLIC_SITE_URL`, `BETTER_AUTH_URL` | el dominio https, p. ej. `https://lafauriecabal.vercel.app` |
+   | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | administrador inicial (contraseña ≥ 12 caracteres) |
+
+2. **Cada despliegue** ejecuta `npm run vercel-build`: aplica las migraciones, siembra lo que falte (administrador, razas, catálogo de ejemplo si está vacío; nunca sobrescribe) y compila.
+3. **Fotos y videos** van a Supabase Storage (bucket público `media`, creado solo la primera vez). El navegador sube directo a Supabase con una URL firmada de un solo uso; el servidor confirma leyendo la firma binaria real y borra lo que no coincida. Plan gratuito de Supabase: 50 MB por archivo (`SUPABASE_MAX_FILE_MB`).
+4. En producción el CRM **siempre pide usuario y contraseña** (`CRM_ACCESO_LIBRE` se ignora).
 5. **Límites de tasa** con varias instancias: cambie el almacén en memoria de `src/lib/rate-limit.ts` por Redis (Upstash).
 6. Siguiente nivel sugerido: doble factor (TOTP) para administradores, copias de seguridad automáticas, monitoreo de errores (Sentry) y WAF.
 
