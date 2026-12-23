@@ -1,90 +1,124 @@
 import Link from "next/link";
-import { Eye, Smartphone, Timer, Users, Download } from "lucide-react";
-import { PageHeader, Section, Stat } from "@/components/admin/ui";
-import { analyticsSummary } from "@/server/services";
+import { Lightbulb } from "lucide-react";
+import { ChartCard, NoData } from "@/components/analytics/card";
+import { Funnel, Heatmap, Ranking, Split } from "@/components/analytics/panels";
+import { AnalyticsShell } from "@/components/analytics/shell";
+import { DAYS, slotLabel } from "@/components/analytics/time";
+import { Trend } from "@/components/analytics/trend";
+import { Badge, Empty, PageHeader } from "@/components/admin/ui";
+import { isRange, RANGES } from "@/lib/analytics-ranges";
+import { formatNumber, labels } from "@/lib/format";
+import { analyticsReport, type AnalyticsReport } from "@/server/analytics";
 import { requireUser } from "@/server/session";
 
 export const metadata = { title: "Analítica" };
 
-function Bars({ rows }: { rows: { label: string; value: number; href?: string }[] }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  if (!rows.length) return <p className="text-sm text-mist">Sin datos todavía.</p>;
-  return (
-    <ul className="space-y-3">
-      {rows.map((r) => (
-        <li key={r.label}>
-          <div className="flex justify-between gap-3 text-sm">
-            {r.href ? <Link href={r.href} target="_blank" className="truncate hover:text-gold">{r.label}</Link> : <span className="truncate">{r.label}</span>}
-            <span className="text-mist tabular-nums">{r.value}</span>
-          </div>
-          <div className="mt-1.5 h-1.5 rounded-full bg-white/5">
-            <div className="h-full rounded-full bg-gradient-to-r from-gold-deep to-gold" style={{ width: `${(r.value / max) * 100}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+/** Hallazgos en lenguaje claro. Con muy pocas visitas no se concluye nada. */
+function insights(a: AnalyticsReport): string[] {
+  const { sessions } = a.current.totals;
+  if (sessions < 20) return [];
+  const out: string[] = [];
+  let best = { d: 0, s: 0, n: 0 };
+  a.heatmap.forEach((row, d) => row.forEach((n, s) => n > best.n && (best = { d, s, n })));
+  if (best.n >= 3) out.push(`Buen momento para publicar: ${DAYS[best.d].toLowerCase()}, ${slotLabel(best.s)} Es cuando más lo visitan.`);
+  const src = a.sources.find((s) => s.label !== "Directo" && s.label !== "Otros");
+  if (src) out.push(`${src.label} trae ${Math.round((src.value / sessions) * 100)} % de las sesiones: es su principal fuente fuera del ingreso directo.`);
+  const cold = a.animals.find((x) => x.inquiries === 0 && x.status === "disponible" && x.views >= 5);
+  if (cold) out.push(`${cold.name} suma ${cold.views} vistas y ninguna consulta. Revise su precio, fotos y descripción.`);
+  return out;
 }
 
 export default async function Analitica({ searchParams }: PageProps<"/admin/analitica">) {
   await requireUser();
-  const d = Number((await searchParams).dias);
-  const days = [7, 30, 90, 365].includes(d) ? d : 30;
-  const a = await analyticsSummary(days);
-  const maxDay = Math.max(1, ...a.daily.map((x) => x.views));
-  const totalDev = a.devices.reduce((s, x) => s + x.n, 0) || 1;
+  const { rango } = await searchParams;
+  const range = isRange(rango) ? rango : "30d";
+  const a = await analyticsReport(range);
+  const tips = insights(a);
+  const maxViews = Math.max(1, ...a.animals.map((x) => x.views));
 
   return (
     <>
-      <PageHeader
-        title="Analítica"
-        subtitle="Comportamiento de visitantes que aceptaron cookies analíticas. Sin datos personales."
-        action={
-          <div className="flex gap-1 rounded-full bg-white/5 p-1">
-            {[7, 30, 90, 365].map((n) => (
-              <Link key={n} href={`/admin/analitica?dias=${n}`} className={`rounded-full px-3 py-1.5 text-xs ${n === days ? "bg-gold text-ink" : "text-mist"}`}>{n === 365 ? "1 año" : `${n} d`}</Link>
-            ))}
-          </div>
-        }
-      />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Visitantes" value={a.totals.visitors} icon={Users} />
-        <Stat label="Páginas vistas" value={a.totals.views} icon={Eye} />
-        <Stat label="Tiempo medio" value={`${Math.round(a.totals.avgDuration / 1000)} s`} icon={Timer} />
-        <Stat label="Sesiones en la app (PWA)" value={a.totals.pwaSessions} icon={Smartphone} />
-        <Stat label="Instalaciones" value={a.totals.installs} icon={Download} />
-      </div>
-
-      <Section title="Visitas por día" className="mt-4">
-        {a.daily.length ? (
-          <div className="flex h-40 items-end gap-1">
-            {a.daily.map((x) => (
-              <div key={x.day} className="group relative flex-1">
-                <div className="rounded-t bg-gradient-to-t from-gold-deep to-gold transition-opacity group-hover:opacity-80" style={{ height: `${(x.views / maxDay) * 150 + 2}px` }} title={`${x.day}: ${x.views}`} />
-              </div>
-            ))}
-          </div>
+      <PageHeader title="Analítica" subtitle={`Qué miran sus visitantes y qué los lleva a consultar. Datos de los ${RANGES[range].long}.`.replace("los últimas", "las últimas")} />
+      <AnalyticsShell range={range} live={a.live}>
+        {!a.hasData ? (
+          <Empty title="Aún no hay visitas" text="Los gráficos aparecen cuando alguien visita el sitio y acepta las cookies analíticas." />
         ) : (
-          <p className="text-sm text-mist">Sin datos todavía.</p>
-        )}
-      </Section>
+          <div className="grid gap-4">
+            <Trend unit={a.unit} starts={a.starts} prevStarts={a.prevStarts} current={a.current} previous={a.previous} />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Section title="Bovinos más vistos"><Bars rows={a.topAnimals.map((x) => ({ label: x.name, value: x.views, href: `/catalogo/${x.slug}` }))} /></Section>
-        <Section title="Razas más vistas"><Bars rows={a.topBreeds.map((x) => ({ label: x.name, value: x.views, href: `/razas/${x.slug}` }))} /></Section>
-        <Section title="Páginas más vistas"><Bars rows={a.topPages.map((x) => ({ label: x.path, value: x.views }))} /></Section>
-        <Section title="Origen del tráfico"><Bars rows={a.sources.map((x) => ({ label: x.source, value: x.n }))} /></Section>
-      </div>
-      <Section title="Dispositivos" className="mt-4">
-        <div className="flex h-3 overflow-hidden rounded-full bg-white/5">
-          {a.devices.map((x, i) => (
-            <div key={x.device ?? i} style={{ width: `${(x.n / totalDev) * 100}%` }} className={["bg-gold", "bg-gold-soft", "bg-gold-deep"][i % 3]} />
-          ))}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-4 text-sm text-mist">
-          {a.devices.map((x) => <span key={x.device ?? "?"}>{({ mobile: "Celular", tablet: "Tableta", desktop: "Computador" } as Record<string, string>)[x.device ?? ""] ?? "Otro"}: {Math.round((x.n / totalDev) * 100)} %</span>)}
-        </div>
-      </Section>
+            {tips.length > 0 && (
+              <section className="card p-5 md:p-6">
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold"><Lightbulb className="h-4 w-4 text-gold" strokeWidth={1.7} />Para tener en cuenta</h2>
+                <ul className="space-y-2 text-sm leading-relaxed text-mist">{tips.map((t) => <li key={t}>{t}</li>)}</ul>
+              </section>
+            )}
+
+            <div className="grid gap-4 lg:grid-cols-5">
+              <Funnel steps={a.funnel} />
+              <ChartCard title="Quiénes visitan" className="lg:col-span-2">
+                <div className="space-y-7">
+                  <Split title="Dispositivo, por sesiones" rows={a.devices} />
+                  <Split title="Visitantes nuevos y que regresan" rows={a.audience} />
+                  <dl className="grid grid-cols-2 gap-4 border-t border-line pt-5">
+                    <div><dt className="text-xs text-mist">Sesiones en la app</dt><dd className="mt-1 text-xl font-semibold">{formatNumber(a.pwaSessions)}</dd></div>
+                    <div><dt className="text-xs text-mist">Instalaciones</dt><dd className="mt-1 text-xl font-semibold">{formatNumber(a.installs)}</dd></div>
+                  </dl>
+                </div>
+              </ChartCard>
+            </div>
+
+            <ChartCard title="Bovinos con más interés" hint="Vistas de la ficha y consultas recibidas">
+              {!a.animals.length ? <NoData>Nadie ha abierto la ficha de un bovino en este período.</NoData> : (
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs text-mist">
+                    <tr>
+                      <th scope="col" className="pb-3 font-medium">Bovino</th>
+                      <th scope="col" className="hidden pb-3 font-medium md:table-cell">Estado</th>
+                      <th scope="col" className="hidden w-1/4 pb-3 sm:table-cell"><span className="sr-only">Proporción de vistas</span></th>
+                      <th scope="col" className="pb-3 pl-3 text-right font-medium">Vistas</th>
+                      <th scope="col" className="hidden pb-3 pl-3 text-right font-medium sm:table-cell">Visitantes</th>
+                      <th scope="col" className="pb-3 pl-3 text-right font-medium">Consultas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {a.animals.map((x) => (
+                      <tr key={x.id}>
+                        <td className="max-w-40 py-3 pr-3 md:max-w-64">
+                          <Link href={`/admin/bovinos/${x.id}`} className="block truncate font-medium hover:text-gold">{x.name}</Link>
+                          <span className="block truncate text-xs text-mist">{x.breed}</span>
+                        </td>
+                        <td className="hidden py-3 pr-3 md:table-cell"><Badge value={x.status} label={labels.status[x.status as keyof typeof labels.status]} /></td>
+                        <td className="hidden py-3 sm:table-cell"><div className="h-1.5 rounded-r bg-gold" style={{ width: `${(x.views / maxViews) * 100}%` }} /></td>
+                        <td className="py-3 pl-3 text-right tabular-nums">{formatNumber(x.views)}</td>
+                        <td className="hidden py-3 pl-3 text-right text-mist tabular-nums sm:table-cell">{formatNumber(x.visitors)}</td>
+                        <td className="py-3 pl-3 text-right tabular-nums">{formatNumber(x.inquiries)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </ChartCard>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Ranking
+                title="De dónde llegan"
+                unit="Sesiones y su parte del total"
+                tabs={[
+                  { label: "Canal", rows: a.channels },
+                  { label: "Sitio", rows: a.sources },
+                  { label: "Campaña", rows: a.campaigns, empty: "Agregue ?utm_source=instagram&utm_campaign=nombre a los links que comparta y verá aquí cuál funciona mejor." },
+                ]}
+              />
+              <Ranking title="Qué miran" unit="Vistas y su parte de esta lista" tabs={[{ label: "Páginas", rows: a.pages }, { label: "Razas", rows: a.breeds, empty: "Nadie ha abierto la página de una raza en este período." }]} />
+            </div>
+
+            <Heatmap grid={a.heatmap} />
+            <p className="text-xs leading-relaxed text-mist">
+              Solo se cuentan visitantes que aceptaron las cookies analíticas, sin datos personales. Las consultas se cuentan todas; por eso pueden superar las del recorrido.
+            </p>
+          </div>
+        )}
+      </AnalyticsShell>
     </>
   );
 }
