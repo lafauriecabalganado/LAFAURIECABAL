@@ -13,7 +13,7 @@ type B = { id: string; slug: string; name: string; origin: string | null; summar
 
 /**
  * Escritorio: la sección se fija y las razas se desplazan en horizontal con el scroll.
- * Móvil: carrusel táctil con "snap", natural al pulgar.
+ * En celular funciona igual; con "reducir movimiento" queda como carrusel táctil.
  */
 export function BreedsRail({ breeds }: { breeds: B[] }) {
   const root = useRef<HTMLElement>(null);
@@ -23,7 +23,9 @@ export function BreedsRail({ breeds }: { breeds: B[] }) {
     () => {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const mm = gsap.matchMedia();
-      mm.add("(min-width: 768px)", () => {
+      // También en celular. ignoreMobileResize evita saltos cuando la barra del navegador se esconde.
+      ScrollTrigger.config({ ignoreMobileResize: true });
+      mm.add("all", () => {
         const el = track.current!;
         const distance = () => el.scrollWidth - window.innerWidth + 64;
         gsap.to(el, {
@@ -34,6 +36,8 @@ export function BreedsRail({ breeds }: { breeds: B[] }) {
             start: "top top",
             end: () => `+=${distance()}`,
             pin: true,
+            // Se recalcula antes que las secciones de abajo, para que sumen el espacio que ocupa al fijarse.
+            refreshPriority: 1,
             scrub: 0.8,
             invalidateOnRefresh: true,
           },
@@ -50,7 +54,7 @@ export function BreedsRail({ breeds }: { breeds: B[] }) {
   );
 
   return (
-    <section ref={root} className="relative overflow-hidden py-20 md:flex md:h-[100svh] md:flex-col md:justify-center md:py-0 md:pt-16">
+    <section ref={root} className="relative flex h-[100svh] flex-col justify-center overflow-hidden pt-14 pb-[var(--tabbar-h)] motion-reduce:h-auto motion-reduce:py-20 md:pt-16 md:pb-0">
       <div className="mx-auto w-full max-w-7xl px-5 md:px-8">
         <p className="eyebrow" data-reveal>Razas</p>
         <h2 className="font-display mt-3 max-w-2xl text-4xl leading-[1.05] md:text-6xl" data-reveal>
@@ -59,14 +63,13 @@ export function BreedsRail({ breeds }: { breeds: B[] }) {
       </div>
       <div
         ref={track}
-        className="no-scrollbar mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 md:mt-14 md:snap-none md:gap-6 md:overflow-visible md:px-8"
-        data-lenis-prevent-touch
+        className="no-scrollbar mt-6 flex gap-4 px-5 motion-reduce:overflow-x-auto md:mt-14 md:gap-6 md:px-8"
       >
         {breeds.map((b, i) => (
           <Link
             key={b.id}
             href={`/razas/${b.slug}`}
-            className="rail-card group relative flex h-[440px] w-[78vw] shrink-0 snap-center flex-col justify-between overflow-hidden rounded-[2rem] border border-line p-6 transition-colors duration-500 hover:border-gold/40 md:h-[62vh] md:w-[34vw] md:max-w-[480px] md:p-8"
+            className="rail-card group relative flex h-[min(440px,52svh)] w-[78vw] shrink-0 flex-col justify-between overflow-hidden rounded-[2rem] border border-line p-6 transition-colors duration-500 hover:border-gold/40 md:h-[62vh] md:w-[34vw] md:max-w-[480px] md:p-8"
             style={{ background: `radial-gradient(110% 80% at 100% 0%, ${b.accent}40, transparent 60%), linear-gradient(170deg, #191816, #0b0b0a)` }}
           >
             {b.imageUrl && (
