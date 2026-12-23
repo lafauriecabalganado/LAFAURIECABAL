@@ -48,7 +48,7 @@ async function metrics(agentIds?: string[]) {
   const only = (col: AnyColumn) => (agentIds ? inArray(col, agentIds) : undefined);
   const [clicks, inquiries, clients, sales, comm] = await Promise.all([
     db
-      .select({ agentId: t.referralClicks.agentId, total: count(), last30: sql<number>`count(*) filter (where ${t.referralClicks.createdAt} >= ${since})`.mapWith(Number) })
+      .select({ agentId: t.referralClicks.agentId, total: count(), last30: sql<number>`count(*) filter (where ${t.referralClicks.createdAt} >= ${since.toISOString()}::timestamptz)`.mapWith(Number) })
       .from(t.referralClicks)
       .where(only(t.referralClicks.agentId))
       .groupBy(t.referralClicks.agentId),
