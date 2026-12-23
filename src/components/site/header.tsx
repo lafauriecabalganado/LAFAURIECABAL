@@ -25,8 +25,8 @@ export function Header({ member = null }: { member?: { name: string } | null }) 
       )}
     >
       <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-5 md:h-16 md:px-8">
-        <Link href="/" aria-label="Inicio">
-          <Logo />
+        <Link href="/" aria-label="LAFAURIE CABAL, inicio">
+          <Logo compact />
         </Link>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Principal">
           {navItems.slice(1).map((i) => (

@@ -8,7 +8,7 @@ import {
 import { PublishSheet, canPublish } from "./publish-sheet";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
-import { Logo } from "@/components/site/logo";
+import { Logo, LogoMark } from "@/components/site/logo";
 import { ScanButton } from "@/components/devices/scan-button";
 
 const items = [
@@ -48,7 +48,7 @@ export function AdminNav({ user, newInquiries, openAccess = false }: { user: U; 
     <>
       {/* Escritorio */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-coal lg:flex">
-        <div className="px-6 py-6"><Link href="/admin"><Logo /></Link></div>
+        <div className="px-6 py-6"><Link href="/admin" aria-label="Tablero" className="inline-block"><LogoMark className="h-16 w-[73px]" /></Link></div>
         {publisher && (
           <div className="px-3 pb-4">
             <button onClick={() => setPublish(true)} className="gold-squircle shine flex h-11 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold transition-transform duration-300 active:scale-[0.97]">
@@ -99,7 +99,7 @@ export function AdminNav({ user, newInquiries, openAccess = false }: { user: U; 
       {/* Móvil: barra superior + pestañas inferiores tipo iOS */}
       <header className="glass pt-safe fixed inset-x-0 top-0 z-40 border-b border-line lg:hidden">
         <div className="flex h-14 items-center justify-between px-4">
-          <Link href="/admin"><Logo compact /></Link>
+          <Link href="/admin" aria-label="Tablero"><Logo compact /></Link>
           <div className="flex items-center gap-2">
             {newInquiries > 0 && (
               <Link href="/admin/consultas" className="chip !border-gold/40 !text-gold">{newInquiries} nuevas</Link>

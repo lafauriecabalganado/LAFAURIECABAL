@@ -2,14 +2,14 @@
  * - Navegación: red primero, con respaldo en caché y página sin conexión.
  * - Recursos estáticos (_next/static, íconos, fuentes): caché primero.
  * - Nunca guarda en caché /api ni /admin (datos privados). */
-const VERSION = "lfc-v2";
+const VERSION = "lfc-v3";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const OFFLINE = "/offline";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(PAGES).then((c) => c.addAll([OFFLINE, "/icons/icon-192.png"])).then(() => self.skipWaiting()),
+    caches.open(PAGES).then((c) => c.addAll([OFFLINE, "/icons/lc-192.png"])).then(() => self.skipWaiting()),
   );
 });
 

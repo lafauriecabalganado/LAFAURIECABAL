@@ -49,7 +49,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
           <div className="rise flex flex-col items-center text-center">
             <span className="pulse-ring rounded-[26px]">
               <span className="grid h-[84px] w-[84px] place-items-center rounded-[26px] bg-gradient-to-b from-smoke to-ink shadow-[0_20px_60px_-15px_rgba(200,161,90,0.55)] ring-1 ring-gold/30">
-                <LogoMark className="h-10 w-14" />
+                <LogoMark className="h-14 w-16" />
               </span>
             </span>
             <p className="mt-7 text-sm text-gold">{greeting()}</p>

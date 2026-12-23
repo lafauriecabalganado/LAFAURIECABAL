@@ -18,15 +18,15 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#070707",
     categories: ["business", "shopping", "lifestyle"],
     icons: [
-      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icons/lc-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/icons/lc-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/icons/lc-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Catálogo", url: "/catalogo", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Razas", url: "/razas", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "Contacto", url: "/contacto", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "CRM", url: "/admin", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Catálogo", url: "/catalogo", icons: [{ src: "/icons/lc-192.png", sizes: "192x192" }] },
+      { name: "Razas", url: "/razas", icons: [{ src: "/icons/lc-192.png", sizes: "192x192" }] },
+      { name: "Contacto", url: "/contacto", icons: [{ src: "/icons/lc-192.png", sizes: "192x192" }] },
+      { name: "CRM", url: "/admin", icons: [{ src: "/icons/lc-192.png", sizes: "192x192" }] },
     ],
   };
 }

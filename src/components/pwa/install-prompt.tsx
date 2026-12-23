@@ -49,7 +49,7 @@ export function InstallPrompt() {
     <div className="fixed inset-x-3 top-[calc(var(--safe-top)+68px)] z-[55] animate-fade-up md:hidden">
       <div className="glass card flex items-center gap-3 p-3.5 shadow-2xl shadow-black/60">
         <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[14px] bg-gradient-to-b from-smoke to-ink ring-1 ring-white/10">
-          <LogoMark className="h-6 w-8" />
+          <LogoMark className="h-8 w-9" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">Instale la app</p>
