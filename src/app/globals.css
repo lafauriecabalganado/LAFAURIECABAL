@@ -120,10 +120,10 @@
     color: transparent;
   }
 
+  /* Sin la variante -webkit-: el compilador de CSS descartaba ambas y el vidrio quedaba transparente. */
   .glass {
-    background: rgb(13 13 12 / 0.62);
-    backdrop-filter: saturate(180%) blur(22px);
-    -webkit-backdrop-filter: saturate(180%) blur(22px);
+    background: rgb(12 12 11 / 0.78);
+    backdrop-filter: blur(22px) saturate(180%);
   }
 
   .hairline { border: 1px solid var(--color-line); }
@@ -239,6 +239,7 @@
 }
 
 /* ───────── Efectos premium: borde de luz giratorio, destello, pulso, sacudida ───────── */
+@keyframes lfc-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lfc-spin { to { transform: rotate(360deg); } }
 @keyframes lfc-shine { 0%, 55% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(260%) skewX(-18deg); } }
 @keyframes lfc-ring { 0% { transform: scale(0.9); opacity: 0.6; } 100% { transform: scale(1.75); opacity: 0; } }

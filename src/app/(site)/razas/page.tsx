@@ -1,3 +1,4 @@
+import { PageBackdrop } from "@/components/media/page-backdrop";
 import Image from "next/image";
 import Link from "next/link";
 import { labels } from "@/lib/format";
@@ -8,7 +9,8 @@ export const metadata = { title: "Razas", description: "Razas cebuinas, lecheras
 export default async function Razas() {
   const breeds = await listBreeds();
   return (
-    <div className="pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+    <div className="relative isolate pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+      <PageBackdrop photo="razas" />
       <section className="mx-auto max-w-7xl px-5 md:px-8">
         <p className="eyebrow animate-fade-up">Razas</p>
         <h1 className="font-display mt-3 max-w-3xl text-5xl leading-[0.95] animate-fade-up md:text-7xl">

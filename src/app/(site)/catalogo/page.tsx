@@ -1,3 +1,4 @@
+import { PageBackdrop } from "@/components/media/page-backdrop";
 import Link from "next/link";
 import clsx from "clsx";
 import { Search, SlidersHorizontal } from "lucide-react";
@@ -37,7 +38,8 @@ export default async function Catalogo({ searchParams }: PageProps<"/catalogo">)
   };
 
   return (
-    <div className="pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+    <div className="relative isolate pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+      <PageBackdrop photo="catalogo" />
       <section className="mx-auto max-w-7xl px-5 md:px-8">
         <p className="eyebrow animate-fade-up">Catálogo</p>
         <h1 className="font-display mt-3 text-5xl leading-none animate-fade-up md:text-7xl">Genética disponible</h1>

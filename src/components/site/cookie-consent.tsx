@@ -62,7 +62,7 @@ export function CookieConsent() {
       aria-label="Preferencias de cookies"
       className="fixed inset-x-3 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+12px)] z-[60] animate-fade-up md:inset-x-auto md:right-6 md:bottom-6 md:w-[420px]"
     >
-      <div className="glass card p-5 shadow-2xl shadow-black/60">
+      <div className="card bg-[rgb(16_15_13/0.96)] p-5 shadow-2xl shadow-black/60 backdrop-blur-xl">
         <div className="flex items-start gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gold/12 text-gold">
             <Cookie className="h-5 w-5" />

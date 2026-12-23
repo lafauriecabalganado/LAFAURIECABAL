@@ -1,6 +1,8 @@
+import { PageBackdrop } from "@/components/media/page-backdrop";
 export function Legal({ title, updated, children }: { title: string; updated: string; children: React.ReactNode }) {
   return (
-    <div className="pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+    <div className="relative isolate pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
+      <PageBackdrop photo="legal" className="h-[55vh]" />
       <article className="mx-auto max-w-3xl px-5 md:px-8">
         <p className="eyebrow">Legal</p>
         <h1 className="font-display mt-3 text-4xl md:text-6xl">{title}</h1>

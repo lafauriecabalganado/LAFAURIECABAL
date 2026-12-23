@@ -1,4 +1,7 @@
+import Image from "next/image";
 import Link from "next/link";
+import { Cinematic } from "@/components/home/cinematic";
+import { sitePhotos } from "@/lib/site-photos";
 import { Dna, Egg, FlaskRound, Baby, MessageCircle } from "lucide-react";
 import { Hero } from "@/components/home/hero";
 import { BreedsRail } from "@/components/home/breeds-rail";
@@ -13,10 +16,10 @@ import { getSiteContent } from "@/server/site-content";
 import { listAnimals, listBreeds } from "@/server/services";
 
 const products = [
-  { icon: Dna, title: "Ejemplares", text: "Toros, donadoras y novillas registradas, listas para su programa.", type: "ejemplar", span: "md:col-span-2 md:row-span-2" },
-  { icon: Egg, title: "Embriones", text: "Grado 1, frescos o congelados, sexados a pedido.", type: "embrion", span: "" },
-  { icon: FlaskRound, title: "Pajillas", text: "Semen de toros probados con DEP publicadas.", type: "pajilla", span: "" },
-  { icon: Baby, title: "Preñeces", text: "Receptoras con preñez confirmada: genética que llega ya en camino.", type: "prenez", span: "md:col-span-2" },
+  { photo: sitePhotos.ejemplares, icon: Dna, title: "Ejemplares", text: "Toros, donadoras y novillas registradas, listas para su programa.", type: "ejemplar", span: "md:col-span-2 md:row-span-2" },
+  { photo: sitePhotos.embriones, icon: Egg, title: "Embriones", text: "Grado 1, frescos o congelados, sexados a pedido.", type: "embrion", span: "" },
+  { photo: sitePhotos.pajillas, icon: FlaskRound, title: "Pajillas", text: "Semen de toros probados con DEP publicadas.", type: "pajilla", span: "" },
+  { photo: sitePhotos.preneces, icon: Baby, title: "Preñeces", text: "Receptoras con preñez confirmada: genética que llega ya en camino.", type: "prenez", span: "md:col-span-2" },
 ];
 
 export default async function Home() {
@@ -42,8 +45,10 @@ export default async function Home() {
         />
       </section>
 
+      <Cinematic photo="manifiesto" eyebrow="Trópico colombiano" caption="Ganado que nace, crece y produce donde usted lo necesita." />
+
       {/* Cifras */}
-      <section className="mx-auto max-w-7xl px-5 md:px-8">
+      <section className="mx-auto mt-20 max-w-7xl px-5 md:mt-28 md:px-8">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[2rem] border border-line bg-line md:grid-cols-4">
           {/* Editables en CRM → Sitio web. */}
           {content.stats.map((s) => ({ n: statValue(s), s: s.suffix, label: s.label })).map((k) => (
@@ -67,7 +72,7 @@ export default async function Home() {
         <h2 className="font-display mt-3 max-w-3xl text-4xl leading-[1.05] md:text-6xl" data-reveal>
           Cuatro formas de llevar <span className="italic text-gold">élite</span> a su hato.
         </h2>
-        <div className="mt-12 grid auto-rows-[minmax(200px,auto)] gap-4 md:grid-cols-4">
+        <div className="mt-12 grid auto-rows-[minmax(260px,auto)] gap-4 md:grid-cols-4">
           {products.map((p) => (
             <Link
               key={p.title}
@@ -75,8 +80,15 @@ export default async function Home() {
               className={`group card grain relative flex flex-col justify-between overflow-hidden p-7 transition-all duration-700 ease-[var(--ease-apple)] hover:border-gold/30 active:scale-[0.985] ${p.span}`}
               data-reveal
             >
-              <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gold/10 blur-3xl transition-opacity duration-700 group-hover:opacity-100 md:opacity-60" />
-              <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-gold/10 text-gold ring-1 ring-gold/20">
+              <Image
+                src={p.photo.src}
+                alt={p.photo.alt}
+                fill
+                sizes="(min-width: 768px) 50vw, 100vw"
+                className="object-cover opacity-70 transition-transform duration-[1.4s] ease-[var(--ease-apple)] group-hover:scale-[1.06]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/10" />
+              <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-black/40 text-gold ring-1 ring-gold/30 backdrop-blur-md">
                 <p.icon className="h-7 w-7" strokeWidth={1.4} />
               </span>
               <div className="relative mt-10">
@@ -112,7 +124,8 @@ export default async function Home() {
       {/* Llamado a la acción */}
       <section className="px-3 pb-24 md:px-8 md:pb-32">
         <div className="grain relative mx-auto max-w-7xl overflow-hidden rounded-[2.5rem] border border-gold/20 px-6 py-20 text-center md:py-28">
-          <div className="absolute inset-0 bg-[radial-gradient(80%_80%_at_50%_0%,rgba(200,161,90,0.28),transparent_60%),linear-gradient(180deg,#14120e,#070707)]" />
+          <Image src={sitePhotos.cierre.src} alt={sitePhotos.cierre.alt} fill sizes="100vw" className="object-cover opacity-55" />
+          <div className="absolute inset-0 bg-[radial-gradient(80%_80%_at_50%_0%,rgba(200,161,90,0.25),transparent_60%),linear-gradient(180deg,rgba(7,7,7,0.55),rgba(7,7,7,0.92))]" />
           <div className="relative">
             <p className="eyebrow" data-reveal>{brand.name}</p>
             <h2 className="font-display mx-auto mt-4 max-w-3xl text-[clamp(2.4rem,6vw,5rem)] leading-[1.02]" data-reveal>

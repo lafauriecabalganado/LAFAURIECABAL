@@ -40,6 +40,7 @@ export function Footer({ content }: { content: SiteContent }) {
           <ul className="space-y-2.5 text-sm text-mist">
             <li><Link href="/privacidad" className="hover:text-ivory">Tratamiento de datos</Link></li>
             <li><Link href="/cookies" className="hover:text-ivory">Política de cookies</Link></li>
+            <li><Link href="/creditos" className="hover:text-ivory">Créditos de fotografías</Link></li>
             <li><CookieSettingsButton /></li>
             <li><Link href="/login" className="hover:text-ivory">Acceso CRM</Link></li>
           </ul>

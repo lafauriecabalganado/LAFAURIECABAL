@@ -4,7 +4,9 @@ import { useRef } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
+import Image from "next/image";
 import { ArrowDown } from "lucide-react";
+import { sitePhotos } from "@/lib/site-photos";
 import { DnaHelix } from "@/components/motion/dna-helix";
 import type { SiteContent } from "@/lib/site-content";
 
@@ -45,7 +47,9 @@ export function Hero({ content }: { content: SiteContent["hero"] }) {
   return (
     <section ref={root} className="relative h-[100svh] min-h-[640px] overflow-hidden">
       <div className="h-canvas absolute inset-0">
-        <DnaHelix className="h-full w-full" />
+        <Image src={sitePhotos.entrega.src} alt={sitePhotos.entrega.alt} fill priority sizes="100vw" className="object-cover object-[60%_center] opacity-80" />
+        <div className="absolute inset-0 bg-gradient-to-r from-ink/95 via-ink/55 to-ink/5" />
+        <DnaHelix className="absolute inset-0 h-full w-full opacity-60 mix-blend-screen" />
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_30%_60%,rgba(7,7,7,0.9),transparent)]" />
         <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-ink to-transparent" />
       </div>
