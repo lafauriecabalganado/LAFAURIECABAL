@@ -17,20 +17,21 @@ export function isPostgresUrl(url = process.env.DATABASE_URL) {
 }
 
 /**
- * postgres.js envía varias consultas por la misma conexión (pipelining). El pooler de Supabase en modo
- * "transaction" (puerto 6543) no lo soporta y las consultas simultáneas se cuelgan; el modo "session"
- * (puerto 5432, mismo host) sí. Se cambia de puerto automáticamente.
+ * Pooler de Supabase: se usa siempre el modo "transaction" (6543). El modo "session" (5432) solo admite
+ * 15 clientes y en serverless se agota. El modo transaction exige `max_pipeline: 1` (ver abajo).
  */
-export function supabaseSessionUrl(url?: string) {
-  return url?.replace(/(@[^/]*\.pooler\.supabase\.com):6543\//, "$1:5432/");
+export function supabasePoolerUrl(url?: string) {
+  return url?.replace(/(@[^/]*\.pooler\.supabase\.com):5432\//, "$1:6543/");
 }
 
 export function createDb(): Db {
-  const url = supabaseSessionUrl(process.env.DATABASE_URL);
+  const url = supabasePoolerUrl(process.env.DATABASE_URL);
   if (isPostgresUrl(url)) {
     const client = postgres(url!, {
       // En Vercel cada función abre pocas conexiones: el pooler de Supabase reparte el resto.
-      max: process.env.VERCEL ? 2 : 10,
+      max: process.env.VERCEL ? 3 : 10,
+      // Sin pipelining: en modo transaction las consultas encadenadas en una conexión se cuelgan.
+      max_pipeline: 1,
       idle_timeout: 20,
       prepare: false,
       // SSL siempre fuera de la máquina local (también al migrar durante la compilación en Vercel).

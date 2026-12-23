@@ -133,7 +133,7 @@ Vinculación de lectores de chips, códigos, básculas y NFC directamente desde 
 
    | Variable | Valor |
    |---|---|
-   | `DATABASE_URL` | Supabase › Connect › pooler, con la contraseña de la base de datos. La app usa el modo *session* (5432) aunque se pegue el 6543, porque postgres.js envía consultas en paralelo por conexión y el modo *transaction* las cuelga |
+   | `DATABASE_URL` | Supabase › Connect › pooler, con la contraseña de la base de datos. La app usa siempre el modo *transaction* (6543), sin *pipelining*; el modo *session* (5432) se agota a los 15 clientes en Vercel |
    | `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
    | `SUPABASE_SECRET_KEY` | Supabase › Project Settings › API Keys › *Secret key* (solo servidor) |
    | `BETTER_AUTH_SECRET` | ≥ 32 caracteres aleatorios (`openssl rand -base64 48`) |
