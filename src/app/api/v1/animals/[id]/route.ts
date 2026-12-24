@@ -1,6 +1,6 @@
 import { animalInput } from "@/lib/validation";
 import { audit } from "@/server/audit";
-import { ok, options, problem, readJson, withApiKey } from "@/server/api";
+import { ok, options, problem, readPatch, withApiKey } from "@/server/api";
 import { internalAnimal } from "@/server/serialize";
 import { deleteAnimal, getAnimal, saveAnimal } from "@/server/services";
 
@@ -14,7 +14,7 @@ export const GET = withApiKey<P>("animals:read", async ({ req, params }) => {
 export const PATCH = withApiKey<P>("animals:write", async ({ req, params, actor, ipHash }) => {
   const current = await getAnimal(params.id);
   if (!current) return problem(req, 404, "No encontrado");
-  const patch = await readJson(req, animalInput.partial());
+  const patch = await readPatch(req, animalInput);
   const merged = animalInput.parse({
     ...current,
     weightKg: current.weightKg == null ? null : Number(current.weightKg),

@@ -1,6 +1,14 @@
 import "server-only";
 import type { Animal, Breed } from "@/db/schema";
+import type { Registry } from "@/lib/registry";
 import { siteUrl } from "@/lib/brand";
+
+/** Datos del registro sin los nombres de criador y propietario ni la marca (solo uso interno). */
+function publicRegistry(r: Registry): Registry {
+  const rest = { ...r };
+  for (const k of ["breeder", "owner", "brandImage", "brandPlace"] as const) delete rest[k];
+  return rest;
+}
 
 /** Representación pública de un bovino (sin campos internos). */
 export function publicAnimal(a: Animal & { breed?: Pick<Breed, "name" | "slug"> | null }) {
@@ -22,6 +30,7 @@ export function publicAnimal(a: Animal & { breed?: Pick<Breed, "name" | "slug"> 
       sire: { name: a.sireName, registration: a.sireRegistration },
       dam: { name: a.damName, registration: a.damRegistration },
     },
+    registry: publicRegistry(a.asocebu),
     dep: a.dep,
     priceCop: a.priceCop,
     units: a.units,
@@ -36,5 +45,5 @@ export function publicAnimal(a: Animal & { breed?: Pick<Breed, "name" | "slug"> 
 
 /** Representación interna (API con llave): incluye campos administrativos. */
 export function internalAnimal(a: Parameters<typeof publicAnimal>[0]) {
-  return { ...publicAnimal(a), traceId: a.traceId, eid: a.eid, published: a.published, createdAt: a.createdAt };
+  return { ...publicAnimal(a), asocebu: a.asocebu, traceId: a.traceId, eid: a.eid, published: a.published, createdAt: a.createdAt };
 }

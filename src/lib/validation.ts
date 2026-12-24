@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { todayBogota } from "./format";
 import { normalizeEid } from "./devices/parse";
+import { ancestorKeys, evalRows, evalTraits, type EvalKey, type EvalRow, type Registry } from "./registry";
 
 // Mensajes de validación en español.
 z.config(z.locales.es());
@@ -53,6 +54,49 @@ export const depSchema = z
   .partial()
   .transform((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null)) as Record<string, number>);
 
+/** Quita textos vacíos, «no» implícitos y grupos sin datos para guardar solo lo diligenciado. */
+function compact(v: unknown): unknown {
+  if (Array.isArray(v)) {
+    const arr = v.map(compact).filter((x) => x !== undefined);
+    return arr.length ? arr : undefined;
+  }
+  if (v && typeof v === "object") {
+    const e = Object.entries(v).map(([k, x]) => [k, compact(x)] as const).filter(([, x]) => x !== undefined);
+    return e.length ? Object.fromEntries(e) : undefined;
+  }
+  return v === "" || v == null || v === false ? undefined : v;
+}
+const short = (max: number) => z.string().trim().max(max).nullish();
+const flag = z.boolean().nullish();
+const ancestor = z.object({ name: short(120), number: short(30), registration: short(40) });
+const evalKeys = Object.keys(evalTraits) as [EvalKey, ...EvalKey[]];
+const evalRowKeys = Object.keys(evalRows) as [EvalRow, ...EvalRow[]];
+
+/** Certificado de registro. El formulario del CRM lo envía como JSON en un solo campo. */
+export const registrySchema = z.preprocess(
+  (v) => {
+    if (typeof v !== "string") return v ?? {};
+    try {
+      return JSON.parse(v || "{}");
+    } catch {
+      return v;
+    }
+  },
+  z
+    .object({
+      code: short(12), animalType: short(12), number: short(30), numberPlace: short(60), registeredOn: optDate.optional(),
+      breeder: short(240), owner: short(240), brandImage: z.union([photoUrl, z.literal("")]).nullish(), brandPlace: short(60),
+      dairyControl: flag, genotyped: flag, filiated: flag, a2a2: flag, genomic: flag, offspring: short(12),
+      genotypeLab: short(80), genotypedOn: optDate.optional(), genomicLab: short(80), genomicOn: optDate.optional(),
+      sireNumber: short(30), damNumber: short(30),
+      ancestors: z.partialRecord(z.enum(ancestorKeys), ancestor).nullish(),
+      evaluation: z.partialRecord(z.enum(evalKeys), z.partialRecord(z.enum(evalRowKeys), short(20))).nullish(),
+      igt: short(20),
+      shows: z.array(z.object({ date: optDate.optional(), name: short(120), city: short(80), competition: short(120), place: short(60) })).max(40).nullish(),
+    })
+    .transform((o) => (compact(o) ?? {}) as Registry),
+);
+
 export const animalInput = z.object({
   name: text(120).min(2, "Nombre requerido"),
   slug: optText(90),
@@ -77,6 +121,7 @@ export const animalInput = z.object({
   sireRegistration: optText(40),
   damName: optText(120),
   damRegistration: optText(40),
+  asocebu: registrySchema.default({}),
   dep: depSchema.default({}),
   priceCop: optNumber.pipe(z.number().int().min(0).max(1e13).nullable()),
   units: optInt,

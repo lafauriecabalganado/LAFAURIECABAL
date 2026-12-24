@@ -5,9 +5,11 @@ import { MediaGallery } from "./media-gallery";
 import { Field } from "./ui";
 import { ScanField } from "@/components/devices/scan-field";
 import { formatEid } from "@/lib/devices/parse";
+import { RegistryFields } from "./registry-fields";
 import { Submit } from "./submit";
 import { depLabels, labels } from "@/lib/format";
 import type { Animal, Breed } from "@/db/schema";
+import type { Registry } from "@/lib/registry";
 
 export function AnimalForm({
   breeds,
@@ -15,12 +17,14 @@ export function AnimalForm({
   defaultType,
   defaultEid,
   defaultTrace,
+  registryDefaults,
 }: {
   breeds: Pick<Breed, "id" | "name">[];
   animal?: Animal;
   defaultType?: Animal["productType"];
   defaultEid?: string;
   defaultTrace?: string;
+  registryDefaults?: Registry;
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveAnimalAction, {});
   const e = (k: string) => state.fields?.[k];
@@ -64,8 +68,8 @@ export function AnimalForm({
           <Field label="Identificación ICA / SINIGAN" name="traceId">
             <ScanField name="traceId" kind="barcode" defaultValue={animal?.traceId ?? defaultTrace ?? ""} placeholder="Chapeta visual o código" />
           </Field>
-          <Field label="N.º de registro genealógico" name="registration" error={e("registration")}>
-            <ScanField name="registration" kind="barcode" defaultValue={animal?.registration ?? ""} placeholder="p. ej. Asocebú 123456" />
+          <Field label="N.º de registro Asocebú (A.C.C.G.C.)" name="registration" error={e("registration")}>
+            <ScanField name="registration" kind="barcode" defaultValue={animal?.registration ?? ""} placeholder="p. ej. MGY097904" />
           </Field>
           <Field label="Fecha de nacimiento" name="birthDate" error={e("birthDate")}>
             <input id="birthDate" type="date" name="birthDate" defaultValue={animal?.birthDate ?? ""} className="field" />
@@ -81,15 +85,7 @@ export function AnimalForm({
         </div>
       </section>
 
-      <section className="card p-5 md:p-6">
-        <h2 className="eyebrow mb-5">Pedigrí</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Padre" name="sireName"><input id="sireName" name="sireName" defaultValue={animal?.sireName ?? ""} className="field" /></Field>
-          <Field label="Registro del padre" name="sireRegistration"><input id="sireRegistration" name="sireRegistration" defaultValue={animal?.sireRegistration ?? ""} className="field font-mono" /></Field>
-          <Field label="Madre" name="damName"><input id="damName" name="damName" defaultValue={animal?.damName ?? ""} className="field" /></Field>
-          <Field label="Registro de la madre" name="damRegistration"><input id="damRegistration" name="damRegistration" defaultValue={animal?.damRegistration ?? ""} className="field font-mono" /></Field>
-        </div>
-      </section>
+      <RegistryFields animal={animal} defaults={registryDefaults} error={state.fields} />
 
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-1">DEP · Diferencias esperadas de progenie</h2>

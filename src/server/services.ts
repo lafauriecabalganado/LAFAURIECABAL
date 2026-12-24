@@ -7,6 +7,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, or, sql, sum, type SQL 
 import { db, t } from "@/db";
 import { syncCommission } from "./agents";
 import { slugify } from "@/lib/format";
+import type { Registry } from "@/lib/registry";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
 import type { breedInput, saleInput, interactionInput, inquiryInput } from "@/lib/validation";
@@ -100,6 +101,7 @@ export async function listAnimals(f: AnimalFilters = {}) {
         ilike(t.animals.registration, q),
         ilike(t.animals.traceId, q),
         ilike(t.animals.eid, f.q.replace(/\D/g, "").length >= 6 ? like(f.q.replace(/\D/g, "")) : q),
+        sql`${t.animals.asocebu}->>'number' ilike ${q}`,
         ilike(t.animals.sireName, q),
         ilike(t.animals.damName, q),
         ilike(t.breeds.name, q),
@@ -154,6 +156,19 @@ export async function getAnimal(idOrSlug: string, opts: { publishedOnly?: boolea
     with: { breed: true },
   });
   return row ?? null;
+}
+
+/** Criador, propietario y marca del último bovino registrado, para no volver a escribirlos. */
+export async function registryDefaults(): Promise<Registry> {
+  const [row] = await db
+    .select({ r: t.animals.asocebu })
+    .from(t.animals)
+    .where(sql`${t.animals.asocebu}->>'breeder' is not null`)
+    .orderBy(desc(t.animals.createdAt))
+    .limit(1);
+  if (!row) return {};
+  const { breeder, owner, brandImage, brandPlace, numberPlace } = row.r;
+  return { breeder, owner, brandImage, brandPlace, numberPlace };
 }
 
 export async function saveAnimal(data: AnimalInput, userId: string | null, id?: string) {

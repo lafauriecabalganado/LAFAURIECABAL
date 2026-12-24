@@ -1,6 +1,6 @@
 import { clientInput } from "@/lib/validation";
 import { audit } from "@/server/audit";
-import { ok, options, problem, readJson, withApiKey } from "@/server/api";
+import { ok, options, problem, readPatch, withApiKey } from "@/server/api";
 import { getClient, saveClient } from "@/server/services";
 
 type P = { id: string };
@@ -14,7 +14,7 @@ export const GET = withApiKey<P>("clients:read", async ({ req, params }) => {
 export const PATCH = withApiKey<P>("clients:write", async ({ req, params, actor, ipHash }) => {
   const c = isUuid(params.id) ? await getClient(params.id) : null;
   if (!c) return problem(req, 404, "No encontrado");
-  const patch = await readJson(req, clientInput.partial());
+  const patch = await readPatch(req, clientInput);
   const { sales: _s, interactions: _i, ...base } = c;
   void _s; void _i;
   const merged = clientInput.parse({ ...base, ...patch });

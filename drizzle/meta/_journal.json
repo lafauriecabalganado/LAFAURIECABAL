@@ -36,6 +36,13 @@
       "when": 1797973404188,
       "tag": "0004_agents_commissions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798123813220,
+      "tag": "0005_asocebu_registry",
+      "breakpoints": true
     }
   ]
 }

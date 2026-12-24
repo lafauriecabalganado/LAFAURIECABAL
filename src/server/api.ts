@@ -5,7 +5,7 @@ import "server-only";
  */
 import { and, eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { ZodError, type ZodType } from "zod";
+import { z, ZodError, type ZodType } from "zod";
 import { db, t } from "@/db";
 import { clientIp, hashIp, randomToken, sha256 } from "@/lib/crypto";
 import { rateLimit } from "@/lib/rate-limit";
@@ -104,6 +104,16 @@ export function withApiKey<P = Record<string, never>>(scope: ApiScope, handler: 
       return problem(req, 400, "No se pudo procesar la solicitud", msg);
     }
   };
+}
+
+/**
+ * Cuerpo de un PATCH: devuelve solo los campos enviados. Hace falta porque `schema.partial()` aplica los
+ * valores por defecto a los ausentes y borraría fotos, DEP o estado al editar otro campo.
+ */
+export async function readPatch<S extends z.ZodRawShape>(req: Request, schema: z.ZodObject<S>) {
+  const raw = await readJson(req, z.record(z.string(), z.unknown()));
+  const parsed = schema.partial().parse(raw) as Partial<z.infer<z.ZodObject<S>>>;
+  return Object.fromEntries(Object.entries(parsed).filter(([k]) => k in raw)) as typeof parsed;
 }
 
 export async function readJson<T>(req: Request, schema: ZodType<T>, maxBytes = 64_000): Promise<T> {

@@ -1,0 +1,1 @@
+ALTER TABLE "animals" ADD COLUMN "asocebu" jsonb DEFAULT '{}'::jsonb NOT NULL;

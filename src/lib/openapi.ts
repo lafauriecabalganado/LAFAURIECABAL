@@ -136,6 +136,20 @@ export function openapiSpec() {
         Meta: { type: "object", properties: { total: { type: "integer" }, page: { type: "integer" }, limit: { type: "integer" }, pages: { type: "integer" } } },
         Breed: { type: "object", properties: { id: { type: "string", format: "uuid" }, slug: { type: "string" }, name: { type: "string" }, aptitude: { enum: ["carne", "leche", "doble_proposito"] }, origin: { type: "string" }, summary: { type: "string" }, available: { type: "integer" } } },
         Dep: { type: "object", description: "Diferencias Esperadas de Progenie", properties: { pesoNacer: { type: "number" }, pesoDestete: { type: "number" }, peso18m: { type: "number" }, circunferenciaEscrotal: { type: "number" }, leche: { type: "number" }, areaOjoLomo: { type: "number" }, precision: { type: "number" } } },
+        Registry: {
+          type: "object",
+          description: "Datos del certificado de registro genealógico (Asocebú). Al actualizar se reemplaza completo.",
+          properties: {
+            code: { type: "string" }, animalType: { type: "string", examples: ["PU"] }, number: { type: "string", examples: ["723/14"] }, numberPlace: { type: "string" }, registeredOn: { type: "string", format: "date" },
+            breeder: { type: "string" }, owner: { type: "string" }, brandImage: { type: "string" }, brandPlace: { type: "string" },
+            dairyControl: { type: "boolean" }, genotyped: { type: "boolean" }, filiated: { type: "boolean" }, a2a2: { type: "boolean" }, genomic: { type: "boolean" }, offspring: { type: "string" },
+            genotypeLab: { type: "string" }, genotypedOn: { type: "string", format: "date" }, genomicLab: { type: "string" }, genomicOn: { type: "string", format: "date" },
+            sireNumber: { type: "string" }, damNumber: { type: "string" },
+            ancestors: { type: "object", description: "Claves por ruta: p = padre, m = madre (pp, pm, mp, mm, ppp, ppm…)", additionalProperties: { type: "object", properties: { name: { type: "string" }, number: { type: "string" }, registration: { type: "string" } } } },
+            evaluation: { type: "object", description: "pta305, ptap, ptag, nacimiento, m4, m7, m12, m18 → numero, haciendas, diferencia, exactitud", additionalProperties: { type: "object" } }, igt: { type: "string" },
+            shows: { type: "array", items: { type: "object", properties: { date: { type: "string", format: "date" }, name: { type: "string" }, city: { type: "string" }, competition: { type: "string" }, place: { type: "string" } } } },
+          },
+        },
         Animal: {
           type: "object",
           properties: {
@@ -143,7 +157,7 @@ export function openapiSpec() {
             breed: { type: "object", properties: { name: { type: "string" }, slug: { type: "string" } } },
             sex: { enum: ["macho", "hembra"] }, category: { type: "string" }, productType: { enum: ["ejemplar", "embrion", "pajilla", "prenez"] },
             status: { enum: ["disponible", "reservado", "vendido", "no_disponible"] }, birthDate: { type: ["string", "null"], format: "date" },
-            weightKg: { type: ["number", "null"] }, pedigree: { type: "object" }, dep: ref("Dep"), priceCop: { type: ["integer", "null"] }, units: { type: ["integer", "null"] },
+            weightKg: { type: ["number", "null"] }, pedigree: { type: "object" }, registry: ref("Registry"), dep: ref("Dep"), priceCop: { type: ["integer", "null"] }, units: { type: ["integer", "null"] },
             photos: { type: "array", items: { type: "string" } }, videos: { type: "array", items: { type: "string" } },
           },
         },
@@ -155,7 +169,7 @@ export function openapiSpec() {
             sex: { enum: ["macho", "hembra"] }, category: { enum: ["toro", "vaca", "novilla", "novillo", "ternero", "ternera", "donadora"] },
             productType: { enum: ["ejemplar", "embrion", "pajilla", "prenez"] }, status: { enum: ["disponible", "reservado", "vendido", "no_disponible"] },
             birthDate: { type: "string", format: "date" }, weightKg: { type: "number" }, sireName: { type: "string" }, damName: { type: "string" },
-            dep: ref("Dep"), priceCop: { type: "integer" }, units: { type: "integer" }, location: { type: "string" }, description: { type: "string" },
+            asocebu: ref("Registry"), dep: ref("Dep"), priceCop: { type: "integer" }, units: { type: "integer" }, location: { type: "string" }, description: { type: "string" },
             photos: { type: "array", items: { type: "string", format: "uri" } }, videos: { type: "array", items: { type: "string", format: "uri" }, maxItems: 6 }, published: { type: "boolean" }, featured: { type: "boolean" },
           },
         },

@@ -4,9 +4,11 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, MapPin, ShieldCheck, MessageCircle } from "lucide-react";
 import { AnimalVisual } from "@/components/site/animal-visual";
 import { InquiryForm } from "@/components/site/inquiry-form";
+import { Pedigree } from "@/components/site/pedigree";
 import { VideoReel } from "@/components/site/video-reel";
 import { TrackView } from "@/components/site/analytics";
 import { ageFrom, depLabels, formatCop, formatDate, labels } from "@/lib/format";
+import { evalRows, evalTraits, pedigreeOf, registryFlags, type EvalKey, type EvalRow } from "@/lib/registry";
 import { brand, siteUrl } from "@/lib/brand";
 import { whatsappLink } from "@/lib/site-content";
 import { getSiteContent } from "@/server/site-content";
@@ -29,6 +31,8 @@ export default async function AnimalPage({ params }: PageProps<"/catalogo/[slug]
   const [a, site] = await Promise.all([getAnimal((await params).slug, { publishedOnly: true }), getSiteContent()]);
   if (!a) notFound();
 
+  const reg = a.asocebu;
+  const evaluated = (Object.keys(evalTraits) as EvalKey[]).filter((k) => Object.values(reg.evaluation?.[k] ?? {}).some(Boolean));
   const facts = [
     ["Raza", a.breed.name],
     ["Categoría", labels.category[a.category]],
@@ -37,6 +41,10 @@ export default async function AnimalPage({ params }: PageProps<"/catalogo/[slug]
     ["Peso", a.weightKg ? `${Number(a.weightKg)} kg` : null],
     ["Color", a.color],
     ["Registro", a.registration],
+    ["Número", reg.number],
+    ["Fecha de registro", reg.registeredOn ? formatDate(reg.registeredOn) : null],
+    ["Tipo de animal", reg.animalType],
+    ["Pruebas", (Object.keys(registryFlags) as (keyof typeof registryFlags)[]).filter((k) => reg[k]).map((k) => registryFlags[k]).join(" · ")],
     ["Unidades", a.units != null ? String(a.units) : null],
   ].filter(([, v]) => v) as [string, string][];
 
@@ -108,7 +116,7 @@ export default async function AnimalPage({ params }: PageProps<"/catalogo/[slug]
 
             <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-line bg-line">
               {facts.map(([k, v]) => (
-                <div key={k} className="bg-ink p-4">
+                <div key={k} className="bg-ink p-4 last:odd:col-span-2">
                   <dt className="text-[0.65rem] tracking-widest text-dim uppercase">{k}</dt>
                   <dd className="mt-1 font-medium">{v}</dd>
                 </div>
@@ -118,20 +126,40 @@ export default async function AnimalPage({ params }: PageProps<"/catalogo/[slug]
             {/* Pedigrí */}
             {(a.sireName || a.damName) && (
               <section className="mt-10">
-                <h2 className="eyebrow">Pedigrí</h2>
-                <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                  <div className="card p-4">
-                    <p className="text-[0.65rem] tracking-widest text-dim uppercase">Padre</p>
-                    <p className="font-display mt-1 text-lg">{a.sireName ?? "—"}</p>
-                    {a.sireRegistration && <p className="font-mono text-xs text-mist">{a.sireRegistration}</p>}
+                <h2 className="eyebrow">Genealogía</h2>
+                <Pedigree nodes={pedigreeOf(a)} />
+              </section>
+            )}
+
+            {/* Evaluación genética y ferias (certificado Asocebú) */}
+            {(evaluated.length > 0 || reg.igt) && (
+              <section className="mt-10">
+                <h2 className="eyebrow">Evaluación genética{reg.igt ? ` · I.G.T. ${reg.igt}` : ""}</h2>
+                {evaluated.length > 0 && (
+                  <div className="card mt-4 overflow-x-auto p-5">
+                    <table className="w-full min-w-[400px] text-sm tabular-nums">
+                      <thead><tr className="text-left text-xs text-dim"><th className="pb-2 font-medium">Medida</th>{Object.values(evalRows).map((l) => <th key={l} className="pb-2 text-right font-medium">{l}</th>)}</tr></thead>
+                      <tbody>
+                        {evaluated.map((k) => (
+                          <tr key={k} className="border-t border-line"><th className="py-2 text-left font-normal text-mist">{evalTraits[k]}</th>{(Object.keys(evalRows) as EvalRow[]).map((f) => <td key={f} className="py-2 text-right">{reg.evaluation?.[k]?.[f] ?? "—"}</td>)}</tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <span className="text-gold">×</span>
-                  <div className="card p-4">
-                    <p className="text-[0.65rem] tracking-widest text-dim uppercase">Madre</p>
-                    <p className="font-display mt-1 text-lg">{a.damName ?? "—"}</p>
-                    {a.damRegistration && <p className="font-mono text-xs text-mist">{a.damRegistration}</p>}
-                  </div>
-                </div>
+                )}
+              </section>
+            )}
+            {(reg.shows?.length ?? 0) > 0 && (
+              <section className="mt-10">
+                <h2 className="eyebrow">Ferias y exposiciones</h2>
+                <ul className="card mt-4 divide-y divide-line px-5">
+                  {reg.shows!.map((s, i) => (
+                    <li key={i} className="flex items-baseline justify-between gap-4 py-3 text-sm">
+                      <span>{[s.name, s.city].filter(Boolean).join(", ")}<span className="block text-xs text-mist">{[s.competition, s.date && formatDate(s.date)].filter(Boolean).join(" · ")}</span></span>
+                      <span className="shrink-0 font-semibold text-gold">{s.place}</span>
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
 

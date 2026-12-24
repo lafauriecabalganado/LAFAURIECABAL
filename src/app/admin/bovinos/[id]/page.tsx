@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { ExternalLink, FileText, Trash2 } from "lucide-react";
 import { AnimalForm } from "@/components/admin/animal-form";
 import { PageHeader } from "@/components/admin/ui";
 import { Submit } from "@/components/admin/submit";
@@ -22,7 +22,8 @@ export default async function EditAnimal({ params }: PageProps<"/admin/bovinos/[
         title={animal.name}
         subtitle={`${animal.breed.name} · ${animal.registration ?? "sin registro"}`}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/admin/bovinos/${animal.id}/ficha`} className="btn btn-gold btn-sm"><FileText className="h-4 w-4" /> Ficha de registro</Link>
             <Link href={`/catalogo/${animal.slug}`} target="_blank" className="btn btn-ghost btn-sm"><ExternalLink className="h-4 w-4" /> Ver en web</Link>
             {hasRole(user, "admin") && (
               <form action={deleteAnimalAction}>

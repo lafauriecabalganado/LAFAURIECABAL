@@ -2,6 +2,7 @@
  * Esquema de datos — LAFAURIE CABAL Genética Bovina.
  * PostgreSQL (PGlite en desarrollo, PostgreSQL gestionado en producción).
  */
+import type { Registry } from "../lib/registry";
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
@@ -174,6 +175,8 @@ export const animals = pgTable(
     sireRegistration: text("sire_registration"),
     damName: text("dam_name"),
     damRegistration: text("dam_registration"),
+    /** Datos del certificado de registro genealógico (Asocebú). */
+    asocebu: jsonb("asocebu").$type<Registry>().notNull().default({}),
     dep: jsonb("dep").$type<Dep>().notNull().default({}),
     /** Precio en pesos colombianos (entero, sin decimales). Nulo = "consultar". */
     priceCop: bigint("price_cop", { mode: "number" }),
