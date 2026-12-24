@@ -24,7 +24,7 @@ export default async function Login({ searchParams }: PageProps<"/login">) {
     <main className="relative min-h-dvh overflow-hidden bg-ink lg:grid lg:grid-cols-[1.15fr_1fr]">
       {/* Visual: fotografía con movimiento lento */}
       <section className="relative h-[42svh] overflow-hidden [mask-image:linear-gradient(180deg,#000_45%,transparent)] lg:h-auto lg:[mask-image:linear-gradient(90deg,#000_55%,transparent)]">
-        <Image src="/images/razas/brahman-blanco.jpg" alt="" fill priority sizes="(min-width:1024px) 55vw, 100vw" className="kenburns object-cover" />
+        <Image src="/images/finca/lote-brahman.jpg" alt="" fill priority sizes="(min-width:1024px) 55vw, 100vw" className="kenburns object-cover" />
         <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(7,7,7,0.55),rgba(7,7,7,0.25)_40%,#070707)] lg:hidden" />
         <div className="absolute inset-0 hidden bg-[linear-gradient(90deg,rgba(7,7,7,0.35),rgba(7,7,7,0.35)_45%,rgba(7,7,7,0.85)_80%,#070707)] lg:block" />
         <div className="absolute inset-0 hidden bg-[linear-gradient(0deg,#070707,transparent_45%)] lg:block" />

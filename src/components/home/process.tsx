@@ -15,7 +15,7 @@ const steps = [
   { photo: sitePhotos.evaluacion, icon: Dna, title: "Evaluación genética", text: "DEP, pruebas de progenie y genómica para predecir lo que cada animal heredará a su descendencia." },
   { photo: sitePhotos.reproduccion, icon: FlaskConical, title: "Reproducción asistida", text: "Transferencia de embriones, FIV y colecta de semen para multiplicar la mejor genética con precisión." },
   { photo: sitePhotos.registro, icon: ShieldCheck, title: "Registro y trazabilidad", text: "Registro genealógico, identificación ICA / SINIGAN y certificados sanitarios en cada ejemplar." },
-  { photo: sitePhotos.contacto, icon: Truck, title: "Entrega y acompañamiento", text: "Logística, adaptación y asesoría técnica posventa. Nuestro trabajo continúa en su finca." },
+  { photo: sitePhotos.entrega, icon: Truck, title: "Entrega y acompañamiento", text: "Logística, adaptación y asesoría técnica posventa. Nuestro trabajo continúa en su finca." },
 ];
 
 /** Narrativa fija: la ilustración permanece mientras los pasos avanzan (scrollytelling). */

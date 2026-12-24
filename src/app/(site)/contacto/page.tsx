@@ -11,7 +11,7 @@ export default async function Contacto() {
   const c = content.contact;
   return (
     <div className="relative isolate pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
-      <PageBackdrop photo="hero" />
+      <PageBackdrop photo="contacto" />
       <section className="mx-auto grid max-w-7xl gap-12 px-5 md:px-8 lg:grid-cols-[1fr_1.1fr] lg:gap-20">
         <div>
           <p className="eyebrow animate-fade-up">Contacto</p>

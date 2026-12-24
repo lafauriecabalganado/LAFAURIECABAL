@@ -1,3 +1,4 @@
+import { breedPhotoFocus } from "@/lib/photo-credits";
 import { PageBackdrop } from "@/components/media/page-backdrop";
 import Image from "next/image";
 import Link from "next/link";
@@ -27,7 +28,7 @@ export default async function Razas() {
             >
               {b.imageUrl && (
                 <>
-                  <Image src={b.imageUrl} alt={`Raza ${b.name}`} fill sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="object-cover opacity-75 transition-transform duration-[1.4s] ease-[var(--ease-apple)] group-hover:scale-[1.06]" />
+                  <Image style={breedPhotoFocus(b.imageUrl)} src={b.imageUrl} alt={`Raza ${b.name}`} fill sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="object-cover opacity-75 transition-transform duration-[1.4s] ease-[var(--ease-apple)] group-hover:scale-[1.06]" />
                   <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-black/5" />
                 </>
               )}

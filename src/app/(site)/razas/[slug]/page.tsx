@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { breedPhotoCredits } from "@/lib/photo-credits";
+import { breedPhotoCredits, breedPhotoFocus } from "@/lib/photo-credits";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { AnimalCard } from "@/components/site/animal-card";
@@ -29,7 +29,7 @@ export default async function BreedPage({ params }: PageProps<"/razas/[slug]">) 
       >
         {b.imageUrl ? (
           <>
-            <Image src={b.imageUrl} alt={`Raza ${b.name}`} fill priority sizes="100vw" className="animate-[fade-up_1.6s_var(--ease-out-expo)_both] object-cover" />
+            <Image src={b.imageUrl} alt={`Raza ${b.name}`} fill priority sizes="100vw" style={breedPhotoFocus(b.imageUrl)} className="animate-[fade-up_1.6s_var(--ease-out-expo)_both] object-cover" />
             <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(7,7,7,0.92)_0%,rgba(7,7,7,0.55)_55%,rgba(7,7,7,0.25)_100%)]" />
           </>
         ) : (

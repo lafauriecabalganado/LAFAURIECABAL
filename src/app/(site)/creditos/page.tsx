@@ -1,21 +1,21 @@
 import Image from "next/image";
 import { Legal } from "@/components/site/legal";
 import { breedPhotoCredits } from "@/lib/photo-credits";
-import { sitePhotos } from "@/lib/site-photos";
+import { sitePhotos, type SitePhoto } from "@/lib/site-photos";
 
 export const metadata = { title: "Créditos de fotografías" };
 
 const rows = [
-  ...Object.values(sitePhotos).map((p) => ({ ...p })),
+  ...Object.values<SitePhoto>(sitePhotos).flatMap(({ credit, src, alt }) => (credit ? [{ ...credit, src, alt }] : [])),
   ...Object.entries(breedPhotoCredits).map(([slug, c]) => ({ ...c, src: `/images/razas/${slug}.jpg`, alt: `Raza ${slug.replace(/-/g, " ")}` })),
 ];
 
 export default function Creditos() {
   return (
-    <Legal title="Créditos de fotografías" updated="22 de diciembre de 2026">
+    <Legal title="Créditos de fotografías" updated="24 de diciembre de 2026">
       <p>
-        Las fotografías de ambiente y de referencia de razas provienen de Wikimedia Commons, publicadas por sus autores con licencias libres.
-        Se muestran con su atribución, como exigen esas licencias. No corresponden a ejemplares de nuestro hato.
+        Las fotografías de la finca y de nuestro ganado son propias. Las de esta lista son de referencia: provienen de Wikimedia Commons,
+        publicadas por sus autores con licencias libres, y se muestran con su atribución. No corresponden a ejemplares de nuestro hato.
       </p>
       <ul className="not-prose mt-8 grid gap-3 sm:grid-cols-2">
         {rows.map((r) => (

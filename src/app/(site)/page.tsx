@@ -4,6 +4,7 @@ import { Cinematic } from "@/components/home/cinematic";
 import { sitePhotos } from "@/lib/site-photos";
 import { Dna, Egg, FlaskRound, Baby, MessageCircle } from "lucide-react";
 import { Hero } from "@/components/home/hero";
+import { FarmGallery } from "@/components/home/farm-gallery";
 import { BreedsRail } from "@/components/home/breeds-rail";
 import { Process } from "@/components/home/process";
 import { ParallaxBand } from "@/components/home/parallax-band";
@@ -61,6 +62,8 @@ export default async function Home() {
           ))}
         </div>
       </section>
+
+      <FarmGallery />
 
       <BreedsRail breeds={breeds.filter((b) => b.featured || breeds.length <= 8)} />
 

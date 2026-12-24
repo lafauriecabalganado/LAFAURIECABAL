@@ -47,7 +47,7 @@ export function Hero({ content }: { content: SiteContent["hero"] }) {
   return (
     <section ref={root} className="relative h-[100svh] min-h-[640px] overflow-hidden">
       <div className="h-canvas absolute inset-0">
-        <Image src={sitePhotos.entrega.src} alt={sitePhotos.entrega.alt} fill priority sizes="100vw" className="object-cover object-[60%_center] opacity-80" />
+        <Image src={sitePhotos.hero.src} alt={sitePhotos.hero.alt} fill priority sizes="100vw" className="object-cover object-[24%_center] opacity-80" />
         <div className="absolute inset-0 bg-gradient-to-r from-ink/95 via-ink/55 to-ink/5" />
         <DnaHelix className="absolute inset-0 h-full w-full opacity-60 mix-blend-screen" />
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_30%_60%,rgba(7,7,7,0.9),transparent)]" />

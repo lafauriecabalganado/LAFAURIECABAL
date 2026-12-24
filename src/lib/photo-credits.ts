@@ -1,27 +1,11 @@
+import type { PhotoCredit } from "@/lib/site-photos";
+
 /**
  * Créditos de las fotografías de referencia de razas (Wikimedia Commons).
  * Las licencias CC BY / CC BY-SA exigen atribución: se muestra en la ficha de cada raza.
  * Reemplácelas por fotos propias cuando las tenga (y elimine el crédito).
  */
-export const breedPhotoCredits: Record<string, { author: string; license: string; licenseUrl: string | null; source: string }> = {
-  "brahman-blanco": {
-    "author": "Carlos Lopes from Uberaba-MG, Brasil",
-    "license": "CC BY 2.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
-    "source": "https://commons.wikimedia.org/wiki/File:Brahman_(5856983565).jpg"
-  },
-  "brahman-rojo": {
-    "author": "Oniongirl",
-    "license": "Public domain",
-    "licenseUrl": null,
-    "source": "https://commons.wikimedia.org/wiki/File:Redbrahmancow.JPG"
-  },
-  "gyr": {
-    "author": "Pavanaja",
-    "license": "CC BY-SA 3.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
-    "source": "https://commons.wikimedia.org/wiki/File:Gir_01.JPG"
-  },
+export const breedPhotoCredits: Record<string, PhotoCredit> = {
   "guzera": {
     "author": "TiagoLubiana",
     "license": "CC BY-SA 4.0",
@@ -47,3 +31,10 @@ export const breedPhotoCredits: Record<string, { author: string; license: string
     "source": "https://commons.wikimedia.org/wiki/File:Romosinuano_cattle.jpg"
   }
 };
+
+/** Punto de interés de las fotos propias, para que la cabeza no quede cortada en celular. */
+const focus: Record<string, string> = {
+  "/images/razas/gyr.jpg": "12% 50%",
+  "/images/razas/brahman-rojo.jpg": "72% 50%",
+};
+export const breedPhotoFocus = (url: string) => ({ objectPosition: focus[url] ?? "center" });

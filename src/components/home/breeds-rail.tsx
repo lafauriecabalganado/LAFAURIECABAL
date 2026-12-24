@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { breedPhotoFocus } from "@/lib/photo-credits";
 import Link from "next/link";
 import { useRef } from "react";
 import { gsap } from "gsap";
@@ -76,6 +77,7 @@ export function BreedsRail({ breeds }: { breeds: B[] }) {
               <>
                 <Image
                   src={b.imageUrl}
+                  style={breedPhotoFocus(b.imageUrl)}
                   alt={`Raza ${b.name}`}
                   fill
                   sizes="(min-width: 768px) 34vw, 78vw"
