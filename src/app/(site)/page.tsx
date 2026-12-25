@@ -6,6 +6,8 @@ import { Dna, Egg, FlaskRound, Baby, MessageCircle } from "lucide-react";
 import { Hero } from "@/components/home/hero";
 import { FarmGallery } from "@/components/home/farm-gallery";
 import { BreedsRail } from "@/components/home/breeds-rail";
+import { Paths } from "@/components/home/paths";
+import { Credentials } from "@/components/site/credentials";
 import { Process } from "@/components/home/process";
 import { ParallaxBand } from "@/components/home/parallax-band";
 import { TextReveal } from "@/components/motion/text-reveal";
@@ -103,7 +105,11 @@ export default async function Home() {
         </div>
       </section>
 
+      <Paths />
+
       <Process />
+
+      <section className="mx-auto max-w-7xl px-5 pt-20 md:px-8" data-reveal><Credentials ica={content.ica} /></section>
 
       {/* Destacados */}
       {featured.items.length > 0 && (

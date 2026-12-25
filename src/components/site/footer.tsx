@@ -30,6 +30,9 @@ export function Footer({ content }: { content: SiteContent }) {
           <p className="eyebrow mb-4">Explorar</p>
           <ul className="space-y-2.5 text-sm text-mist">
             <li><Link href="/catalogo" className="hover:text-ivory">Catálogo</Link></li>
+            <li><Link href="/donadoras" className="hover:text-ivory">Donadoras</Link></li>
+            <li><Link href="/donadoras/ofrecer" className="hover:text-ivory">Ofrecer mi donadora</Link></li>
+            <li><Link href="/servicios" className="hover:text-ivory">Servicios</Link></li>
             <li><Link href="/razas" className="hover:text-ivory">Razas</Link></li>
             <li><Link href="/contacto" className="hover:text-ivory">Contacto</Link></li>
             <li><Link href="/desarrolladores" className="hover:text-ivory">API para desarrolladores</Link></li>

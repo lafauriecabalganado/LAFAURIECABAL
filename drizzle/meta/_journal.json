@@ -43,6 +43,13 @@
       "when": 1798123813220,
       "tag": "0005_asocebu_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798163369827,
+      "tag": "0006_inquiry_kinds",
+      "breakpoints": true
     }
   ]
 }

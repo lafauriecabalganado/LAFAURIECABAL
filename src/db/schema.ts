@@ -2,6 +2,7 @@
  * Esquema de datos — LAFAURIE CABAL Genética Bovina.
  * PostgreSQL (PGlite en desarrollo, PostgreSQL gestionado en producción).
  */
+import type { DonorOffer, InquiryKind, ServiceKey } from "../lib/offer";
 import type { Registry } from "../lib/registry";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -412,6 +413,13 @@ export const inquiries = pgTable("inquiries", {
   phone: text("phone"),
   city: text("city"),
   message: text("message").notNull(),
+  /** contacto | donadora (otra finca ofrece una donadora). */
+  kind: text("kind").$type<InquiryKind>().notNull().default("contacto"),
+  country: text("country"),
+  /** Finca, empresa o asociación. */
+  company: text("company"),
+  service: text("service").$type<ServiceKey>(),
+  details: jsonb("details").$type<DonorOffer>(),
   animalId: uuid("animal_id").references(() => animals.id, { onDelete: "set null" }),
   status: inquiryStatusEnum("status").notNull().default("nueva"),
   clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),

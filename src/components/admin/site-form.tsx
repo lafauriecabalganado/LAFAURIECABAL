@@ -1,10 +1,11 @@
 "use client";
 import { useActionState, useEffect, useState } from "react";
-import { Check, Eye, Megaphone, MessageCircle, Sparkles, BarChart3, Type, Share2 } from "lucide-react";
+import { Check, Eye, Megaphone, MessageCircle, Sparkles, BarChart3, Type, Share2, Users } from "lucide-react";
 import { saveSiteContentAction, type FormState } from "@/app/admin/actions";
 import { statSources, type SiteContent } from "@/lib/site-content";
 import { Field } from "./ui";
 import { Submit } from "./submit";
+import { TeamEditor } from "./team-editor";
 
 function Block({ icon: Icon, title, hint, children }: { icon: typeof Eye; title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -119,6 +120,14 @@ export function SiteForm({ content, updatedAt }: { content: SiteContent; updated
             </Field>
             <Field label="Horario" name="contact.hours"><input id="contact.hours" name="contact.hours" defaultValue={content.contact.hours} className="field" /></Field>
             <Field label="Dirección / hacienda" name="contact.address" className="md:col-span-2"><input id="contact.address" name="contact.address" defaultValue={content.contact.address} className="field" /></Field>
+          </div>
+        </Block>
+
+        <Block icon={Users} title="Servicios: respaldo y equipo" hint="Se muestra en la página de Servicios. Lo que deje vacío no aparece.">
+          <div className="grid gap-4">
+            <Field label="Número de registro o certificación ICA" name="ica" error={e("ica")}><input id="ica" name="ica" defaultValue={content.ica} className="field" /></Field>
+            <Field label="Países a los que han llegado (separados por coma)" name="countries" error={e("countries")}><input id="countries" name="countries" defaultValue={content.countries.join(", ")} placeholder="Panamá, Ecuador, México" className="field" /></Field>
+            <div><p className="label">Equipo</p><TeamEditor team={content.team} errors={state.fields} /></div>
           </div>
         </Block>
 

@@ -13,7 +13,8 @@ import type { Registry } from "@/lib/registry";
 
 export function AnimalForm({
   breeds,
-  animal,
+  animal: saved,
+  draft,
   defaultType,
   defaultEid,
   defaultTrace,
@@ -21,17 +22,20 @@ export function AnimalForm({
 }: {
   breeds: Pick<Breed, "id" | "name">[];
   animal?: Animal;
+  /** Valores iniciales de un bovino nuevo (p. ej. desde una consulta). */
+  draft?: Partial<Animal>;
   defaultType?: Animal["productType"];
   defaultEid?: string;
   defaultTrace?: string;
   registryDefaults?: Registry;
 }) {
+  const animal: Partial<Animal> | undefined = saved ?? draft;
   const [state, action] = useActionState<FormState, FormData>(saveAnimalAction, {});
   const e = (k: string) => state.fields?.[k];
 
   return (
     <form action={action} className="space-y-5">
-      {animal && <input type="hidden" name="id" value={animal.id} />}
+      {saved && <input type="hidden" name="id" value={saved.id} />}
 
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-5">Identificación</h2>
@@ -85,7 +89,7 @@ export function AnimalForm({
         </div>
       </section>
 
-      <RegistryFields animal={animal} defaults={registryDefaults} error={state.fields} />
+      <RegistryFields animal={saved} defaults={registryDefaults} error={state.fields} />
 
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-1">DEP · Diferencias esperadas de progenie</h2>
@@ -137,7 +141,7 @@ export function AnimalForm({
 
       {state.error && <p className="rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{state.error}</p>}
       <div className="sticky bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+0.75rem)] z-10 flex justify-end lg:bottom-6">
-        <Submit className="btn-gold shadow-2xl shadow-black">{animal ? "Guardar cambios" : "Registrar bovino"}</Submit>
+        <Submit className="btn-gold shadow-2xl shadow-black">{saved ? "Guardar cambios" : "Registrar bovino"}</Submit>
       </div>
     </form>
   );

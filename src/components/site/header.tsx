@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { ArrowUpRight, Fingerprint } from "lucide-react";
 import { Logo } from "./logo";
-import { navItems } from "./nav-items";
+import { headerItems } from "./nav-items";
 
 export function Header({ member = null }: { member?: { name: string } | null }) {
   const pathname = usePathname();
@@ -29,12 +29,12 @@ export function Header({ member = null }: { member?: { name: string } | null }) 
           <Logo compact />
         </Link>
         <nav className="hidden items-center gap-1 md:flex" aria-label="Principal">
-          {navItems.slice(1).map((i) => (
+          {headerItems.map((i) => (
             <Link
               key={i.href}
               href={i.href}
               className={clsx(
-                "rounded-full px-4 py-2 text-sm transition-colors",
+                "rounded-full px-3 py-2 text-sm lg:px-4 transition-colors",
                 pathname.startsWith(i.href) ? "text-ivory" : "text-mist hover:text-ivory",
               )}
             >

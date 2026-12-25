@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { todayBogota } from "./format";
 import { normalizeEid } from "./devices/parse";
+import { donorPurposes, goalKeys, serviceKeys, type DonorPurpose } from "./offer";
 import { ancestorKeys, evalRows, evalTraits, type EvalKey, type EvalRow, type Registry } from "./registry";
 
 // Mensajes de validación en español.
@@ -216,12 +217,29 @@ export const inquiryInput = z.object({
   email,
   phone,
   city: optText(80),
+  country: optText(60),
+  company: optText(120),
+  service: z.enum(serviceKeys).optional().nullable().or(z.literal("").transform(() => null)),
   message: text(2000).min(5, "Cuéntenos qué busca"),
   animalId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
   dataConsent: bool.refine((v) => v, "Debe autorizar el tratamiento de datos"),
   /** Campo trampa anti-bots: debe llegar vacío. */
   website: z.string().max(0).optional().or(z.literal("")),
 });
+
+/** Donadora que ofrece otra finca desde /donadoras/ofrecer. */
+export const donorInput = inquiryInput.omit({ animalId: true, service: true, message: true }).extend({
+  phone: phone.refine((v) => (v ?? "").replace(/\D/g, "").length >= 7, "Escriba un celular para contactarle"),
+  message: optText(2000),
+  animalName: text(120).min(2, "Escriba el nombre o número de la donadora"),
+  breedId: z.union([z.string().uuid(), z.literal("otra")], { error: "Elija la raza" }),
+  otherBreed: optText(60),
+  goal: z.enum(goalKeys, { error: "Elija una opción" }),
+  purpose: z.enum(Object.keys(donorPurposes) as [DonorPurpose, ...DonorPurpose[]], { error: "Elija una opción" }),
+  registration: optText(40),
+  number: optText(30),
+  birthDate: optDate,
+}).refine((d) => d.breedId !== "otra" || d.otherBreed, { path: ["otherBreed"], error: "Escriba la raza" });
 
 export const AGENT_CODE = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/;
 export const agentInput = z.object({

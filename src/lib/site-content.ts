@@ -39,6 +39,16 @@ export const siteContentSchema = z.object({
     address: text(160),
     hours: text(120),
   }),
+  /** Número de registro ICA. Vacío: no se muestra el número. */
+  ica: text(60),
+  countries: z.preprocess((v) => (typeof v === "string" ? v.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) : v), z.array(text(40)).max(40)),
+  team: z.preprocess(
+    (v) => {
+      if (typeof v !== "string") return v;
+      try { return JSON.parse(v || "[]"); } catch { return v; }
+    },
+    z.array(z.object({ name: text(80).min(1, "Falta el nombre"), role: text(80), photo: z.union([z.literal(""), z.string().max(500).regex(/^(\/uploads\/|https:\/\/)/)]) })).max(16),
+  ),
   social: z.object({ instagram: httpsUrl, facebook: httpsUrl, youtube: httpsUrl, tiktok: httpsUrl }),
 });
 
@@ -63,6 +73,9 @@ export const defaultSiteContent: SiteContent = {
   band: ["Brahman · Gyr · Guzerá · Nelore", "genética con trayectoria"],
   cta: { title: "Hablemos de la genética", highlight: "de su próximo hato." },
   contact: { whatsapp: brand.whatsapp, phone: brand.phone, email: brand.email, address: "", hours: "Lunes a sábado · 7:00 a. m. – 5:00 p. m." },
+  ica: "",
+  countries: [],
+  team: [],
   social: { instagram: "", facebook: "", youtube: "", tiktok: "" },
 };
 
@@ -79,6 +92,9 @@ export function mergeSiteContent(stored: unknown): SiteContent {
     band: Array.isArray(v.band) && v.band.length === 2 ? v.band : d.band,
     cta: obj("cta"),
     contact: obj("contact"),
+    ica: typeof v.ica === "string" ? v.ica : d.ica,
+    countries: v.countries ?? d.countries,
+    team: v.team ?? d.team,
     social: obj("social"),
   };
   const r = siteContentSchema.safeParse(candidate);

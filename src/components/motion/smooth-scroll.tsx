@@ -33,7 +33,10 @@ export function SmoothScroll() {
   }, []);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    // Con ancla (/servicios#asesoria) se va a la sección; sin ella, la página abre arriba.
+    const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) return;
     const ctx = gsap.context(() => {
@@ -44,7 +47,11 @@ export function SmoothScroll() {
           gsap.to(els, { opacity: 1, y: 0, duration: 1.1, ease: "expo.out", stagger: 0.08, overwrite: true }),
       });
     });
-    const id = requestAnimationFrame(() => ScrollTrigger.refresh());
+    const id = requestAnimationFrame(() => {
+      ScrollTrigger.refresh();
+      // Las secciones fijadas cambian la altura de la página: se reubica después de medirlas.
+      target?.scrollIntoView();
+    });
     return () => {
       cancelAnimationFrame(id);
       ctx.revert();

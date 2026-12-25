@@ -21,8 +21,8 @@ export default async function Privacidad() {
       <p>Razón social: [completar] · NIT: [completar] · Domicilio: [completar] · Correo: {contact.email} · Teléfono: {contact.phone}.</p>
       <h2>2. Datos que recolectamos</h2>
       <ul>
-        <li>Identificación y contacto: nombre, documento, correo, teléfono, ciudad, finca.</li>
-        <li>Información comercial: intereses genéticos, cotizaciones, compras e interacciones.</li>
+        <li>Identificación y contacto: nombre, documento, correo, teléfono, país, ciudad, finca o empresa.</li>
+        <li>Información comercial: intereses genéticos, datos de los animales que nos ofrezca, cotizaciones, compras e interacciones.</li>
         <li>Navegación (solo con su consentimiento): páginas y fichas visitadas mediante identificadores anónimos.</li>
       </ul>
       <h2>3. Finalidades</h2>

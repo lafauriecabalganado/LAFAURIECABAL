@@ -1,79 +1,45 @@
 "use client";
-import Link from "next/link";
 import { useActionState } from "react";
-import { CheckCircle2, Loader2 } from "lucide-react";
 import { submitInquiry, type InquiryState } from "@/app/(site)/actions";
+import { serviceOptions, type ServiceKey } from "@/lib/offer";
 import { track } from "./analytics";
+import { CountryField, FormEnd, Labeled, Sent } from "./form-parts";
 
-export function InquiryForm({ animalId, animalName }: { animalId?: string; animalName?: string }) {
-  const [state, action, pending] = useActionState<InquiryState, FormData>(submitInquiry, {});
-  const err = (k: string) => state.fields?.[k] && <p className="mt-1 text-xs text-bad">{state.fields[k]}</p>;
+/** Contacto. Con `full` pide también finca, país y servicio de interés. */
+export function InquiryForm({ animalId, animalName, full = false, service }: { animalId?: string; animalName?: string; full?: boolean; service?: ServiceKey }) {
+  // React vacía el formulario al responder la acción: se conserva lo escrito para corregir solo lo marcado.
+  const [state, action, pending] = useActionState<InquiryState & { prev?: Record<string, string> }, FormData>(async (s, fd) => {
+    const r = await submitInquiry(s, fd);
+    return r.ok ? r : { ...r, prev: Object.fromEntries([...fd].filter((e): e is [string, string] => typeof e[1] === "string")) };
+  }, {});
+  const errors = state.fields;
+  const v = (k: string, d = "") => state.prev?.[k] ?? d;
 
-  if (state.ok) {
-    return (
-      <div className="card flex flex-col items-center p-10 text-center animate-fade-up">
-        <CheckCircle2 className="h-12 w-12 text-gold" strokeWidth={1.3} />
-        <p className="font-display mt-4 text-2xl">Solicitud recibida</p>
-        <p className="mt-2 text-sm text-mist">Un asesor genético le contactará en menos de 24 horas hábiles.</p>
-      </div>
-    );
-  }
+  if (state.ok) return <Sent title="Solicitud recibida" text="Un asesor genético le contactará en menos de 24 horas hábiles." />;
 
   return (
-    <form action={action} onSubmit={() => track("cta_click", animalId ?? "contacto")} className="space-y-4" noValidate>
+    <form action={action} onSubmit={() => track("cta_click", animalId ?? service ?? "contacto")} className="space-y-4" noValidate>
       {animalId && <input type="hidden" name="animalId" value={animalId} />}
-      <div className="hidden" aria-hidden>
-        <label>No llenar <input name="website" tabIndex={-1} autoComplete="off" /></label>
-      </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="name">Nombre completo</label>
-          <input id="name" name="name" className="field" autoComplete="name" required />
-          {err("name")}
-        </div>
-        <div>
-          <label className="label" htmlFor="phone">Celular / WhatsApp</label>
-          <input id="phone" name="phone" type="tel" inputMode="tel" className="field" autoComplete="tel" />
-          {err("phone")}
-        </div>
+        <Labeled id="name" label="Nombre completo" errors={errors}><input id="name" name="name" defaultValue={v("name")} className="field" autoComplete="name" required /></Labeled>
+        <Labeled id="phone" label="Celular / WhatsApp" errors={errors}><input id="phone" name="phone" defaultValue={v("phone")} type="tel" inputMode="tel" className="field" autoComplete="tel" /></Labeled>
+        <Labeled id="email" label="Correo" errors={errors}><input id="email" name="email" defaultValue={v("email")} type="email" inputMode="email" className="field" autoComplete="email" required /></Labeled>
+        {full && <Labeled id="company" label="Finca, empresa o asociación" errors={errors}><input id="company" name="company" defaultValue={v("company")} className="field" autoComplete="organization" /></Labeled>}
+        {full && <CountryField errors={errors} value={state.prev?.country} />}
+        <Labeled id="city" label="Ciudad / municipio" errors={errors}><input id="city" name="city" defaultValue={v("city")} className="field" autoComplete="address-level2" /></Labeled>
+        {full && (
+          <Labeled id="service" label="¿En qué le ayudamos?" errors={errors} className="sm:col-span-2">
+            <select id="service" name="service" key={v("service", service)} defaultValue={v("service", service)} className="field">
+              <option value="">Aún no estoy seguro</option>
+              {Object.entries(serviceOptions).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Labeled>
+        )}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="email">Correo</label>
-          <input id="email" name="email" type="email" inputMode="email" className="field" autoComplete="email" required />
-          {err("email")}
-        </div>
-        <div>
-          <label className="label" htmlFor="city">Ciudad / municipio</label>
-          <input id="city" name="city" className="field" autoComplete="address-level2" />
-        </div>
-      </div>
-      <div>
-        <label className="label" htmlFor="message">¿Qué está buscando?</label>
-        <textarea
-          id="message"
-          name="message"
-          className="field"
-          required
-          defaultValue={animalName ? `Me interesa ${animalName}. ` : ""}
-          placeholder="Raza, tipo de producto, cantidad, objetivo de su programa…"
-        />
-        {err("message")}
-      </div>
-      <label className="flex items-start gap-3 text-xs leading-relaxed text-mist">
-        <input type="checkbox" name="dataConsent" className="mt-0.5 h-5 w-5 shrink-0 accent-[#c8a15a]" required />
-        <span>
-          Autorizo el tratamiento de mis datos personales conforme a la{" "}
-          <Link href="/privacidad" className="text-gold underline-offset-4 hover:underline">política de tratamiento de datos</Link>{" "}
-          (Ley 1581 de 2012) para ser contactado comercialmente.
-        </span>
-      </label>
-      {err("dataConsent")}
-      {state.error && <p className="rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{state.error}</p>}
-      <button className="btn btn-gold w-full" disabled={pending}>
-        {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {pending ? "Enviando…" : "Enviar solicitud"}
-      </button>
+      <Labeled id="message" label="¿Qué está buscando?" errors={errors}>
+        <textarea id="message" name="message" className="field" required defaultValue={v("message", animalName ? `Me interesa ${animalName}. ` : "")} placeholder="Raza, tipo de producto, cantidad, objetivo de su programa…" />
+      </Labeled>
+      <FormEnd consent={state.prev?.dataConsent === "on"} errors={errors} error={state.error} pending={pending} label="Enviar solicitud" />
     </form>
   );
 }

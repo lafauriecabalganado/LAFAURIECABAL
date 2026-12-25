@@ -8,6 +8,7 @@ import { db, t } from "@/db";
 import { syncCommission } from "./agents";
 import { slugify } from "@/lib/format";
 import type { Registry } from "@/lib/registry";
+import { serviceOptions } from "@/lib/offer";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
 import type { breedInput, saleInput, interactionInput, inquiryInput } from "@/lib/validation";
@@ -73,6 +74,8 @@ export type AnimalFilters = {
   breed?: string; // slug o id
   sex?: "macho" | "hembra";
   productType?: string;
+  category?: string;
+  aptitude?: string;
   status?: string;
   publishedOnly?: boolean;
   featured?: boolean;
@@ -87,6 +90,8 @@ export async function listAnimals(f: AnimalFilters = {}) {
   if (f.featured) where.push(eq(t.animals.featured, true));
   if (f.sex) where.push(eq(t.animals.sex, f.sex));
   if (f.productType) where.push(sql`${t.animals.productType} = ${f.productType}`);
+  if (f.category) where.push(sql`${t.animals.category} = ${f.category}`);
+  if (f.aptitude) where.push(sql`${t.breeds.aptitude} = ${f.aptitude}`);
   if (f.status) where.push(sql`${t.animals.status} = ${f.status}`);
   if (f.breed) {
     where.push(
@@ -142,6 +147,16 @@ export async function listAnimals(f: AnimalFilters = {}) {
     limit,
     pages: Math.max(1, Math.ceil(Number(total) / limit)),
   };
+}
+
+/** Donadoras publicadas por raza (para el catálogo guiado). */
+export async function donorCounts(): Promise<Record<string, number>> {
+  const rows = await db
+    .select({ breedId: t.animals.breedId, n: count() })
+    .from(t.animals)
+    .where(and(eq(t.animals.published, true), eq(t.animals.category, "donadora"), eq(t.animals.productType, "ejemplar")))
+    .groupBy(t.animals.breedId);
+  return Object.fromEntries(rows.map((r) => [r.breedId, Number(r.n)]));
 }
 
 export type AnimalWithBreed = Awaited<ReturnType<typeof listAnimals>>["items"][number];
@@ -362,24 +377,27 @@ export async function saveSale(input: z.infer<typeof saleInput>, userId: string 
 
 /* ──────────────────────────────── Consultas web ──────────────────────────────── */
 
-export async function createInquiry(data: z.infer<typeof inquiryInput>, agentId: string | null = null) {
+type InquiryExtra = Pick<typeof t.inquiries.$inferInsert, "kind" | "details">;
+export async function createInquiry(data: z.infer<typeof inquiryInput>, agentId: string | null = null, extra: InquiryExtra = {}) {
   const { website: _hp, ...rest } = data;
   void _hp;
   const [row] = await db
     .insert(t.inquiries)
-    .values({ ...rest, animalId: rest.animalId ?? null, agentId })
+    .values({ ...rest, ...extra, animalId: rest.animalId ?? null, agentId })
     .returning();
   return row;
 }
 
-export async function listInquiries(status?: string) {
+export async function listInquiries(status?: string, kind?: string) {
   return db.query.inquiries.findMany({
-    where: status ? sql`${t.inquiries.status} = ${status}` : undefined,
+    where: and(status ? sql`${t.inquiries.status} = ${status}` : undefined, kind ? sql`${t.inquiries.kind} = ${kind}` : undefined),
     with: { animal: { columns: { name: true, slug: true } }, agent: { columns: { id: true, fullName: true } } },
     orderBy: desc(t.inquiries.createdAt),
     limit: 200,
   });
 }
+
+export const getInquiry = (id: string) => db.query.inquiries.findFirst({ where: eq(t.inquiries.id, id) });
 
 /** Convierte una consulta web en cliente (prospecto) del CRM, sin duplicar por correo. */
 export async function convertInquiry(id: string, userId: string) {
@@ -395,6 +413,8 @@ export async function convertInquiry(id: string, userId: string) {
           email: inq.email,
           phone: inq.phone,
           city: inq.city,
+          country: inq.country ?? undefined,
+          farmName: inq.company,
           source: inq.agentId ? "referido" : "web",
           status: "prospecto",
           agentId: inq.agentId,
@@ -409,7 +429,7 @@ export async function convertInquiry(id: string, userId: string) {
     await tx.insert(t.interactions).values({
       clientId: client.id,
       type: "nota",
-      summary: `Consulta web: ${inq.message}`,
+      summary: [inq.details ? `Ofrece su donadora ${inq.details.animalName} (${inq.details.breedName})` : "Consulta web", inq.service && serviceOptions[inq.service], inq.message].filter(Boolean).join(" · "),
       userId,
     });
     await tx.update(t.inquiries).set({ status: "convertida", clientId: client.id }).where(eq(t.inquiries.id, id));

@@ -1,13 +1,14 @@
 import { PageBackdrop } from "@/components/media/page-backdrop";
 import { Clock, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { InquiryForm } from "@/components/site/inquiry-form";
+import { isService } from "@/lib/offer";
 import { whatsappLink } from "@/lib/site-content";
 import { getSiteContent } from "@/server/site-content";
 
 export const metadata = { title: "Contacto", description: "Asesoría genética personalizada para su hato." };
 
-export default async function Contacto() {
-  const content = await getSiteContent();
+export default async function Contacto({ searchParams }: PageProps<"/contacto">) {
+  const [content, sp] = await Promise.all([getSiteContent(), searchParams]);
   const c = content.contact;
   return (
     <div className="relative isolate pb-tabbar pt-[calc(var(--safe-top)+5.5rem)] md:pt-32">
@@ -41,7 +42,7 @@ export default async function Contacto() {
           </div>
         </div>
         <div className="card p-6 md:p-10">
-          <InquiryForm />
+          <InquiryForm full service={isService(sp.servicio) ? sp.servicio : undefined} />
         </div>
       </section>
       <div className="h-24" />

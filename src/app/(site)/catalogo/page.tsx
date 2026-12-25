@@ -47,6 +47,11 @@ export default async function Catalogo({ searchParams }: PageProps<"/catalogo">)
           {result.total} {result.total === 1 ? "resultado" : "resultados"} · Precios en pesos colombianos (COP), IVA no incluido.
         </p>
 
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Link href="/donadoras" className="btn btn-ghost btn-sm">Encontrar una donadora</Link>
+          <Link href="/razas" className="btn btn-ghost btn-sm">Conocer las razas</Link>
+        </div>
+
         {/* Tipos (chips deslizables en móvil) */}
         <div className="no-scrollbar -mx-5 mt-8 flex gap-2 overflow-x-auto px-5 md:mx-0 md:px-0">
           {[undefined, ...tipos].map((t) => (
