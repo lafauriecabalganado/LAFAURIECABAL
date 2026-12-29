@@ -5,7 +5,7 @@ import { saveAgentAction, type FormState } from "@/app/admin/actions";
 import type { Agent } from "@/db/schema";
 import { suggestCode } from "@/lib/referral";
 import { Field } from "./ui";
-import { Submit } from "./submit";
+import { keepValues, Submit } from "./submit";
 
 export function AgentForm({ agent, base }: { agent?: Omit<Agent, "portalTokenHash">; base: string }) {
   const [state, action] = useActionState<FormState, FormData>(saveAgentAction, {});
@@ -18,7 +18,7 @@ export function AgentForm({ agent, base }: { agent?: Omit<Agent, "portalTokenHas
   const example = Math.round(48_000_000 * (Number(pct.replace(",", ".")) || 0) / 100);
 
   return (
-    <form action={action} className="space-y-5">
+    <form action={action} onReset={keepValues} className="space-y-5">
       {agent && <input type="hidden" name="id" value={agent.id} />}
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-5">Datos del comisionista</h2>

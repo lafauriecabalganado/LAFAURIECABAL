@@ -2,7 +2,7 @@
 import { useActionState, useState } from "react";
 import { saveSaleAction, type FormState } from "@/app/admin/actions";
 import { Field } from "./ui";
-import { Submit } from "./submit";
+import { keepValues, Submit } from "./submit";
 import { formatCop, labels, todayBogota } from "@/lib/format";
 
 type Opt = { id: string; label: string; price?: number | null; units?: number | null; agentId?: string | null };
@@ -28,7 +28,7 @@ export function SaleForm({ clients, animals, agents, clientId }: { clients: Opt[
   const total = (Number(price) || 0) * (Number(qty) || 0);
 
   return (
-    <form action={action} className="space-y-5">
+    <form action={action} onReset={keepValues} className="space-y-5">
       <section className="card p-5 md:p-6">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Cliente *" name="clientId" error={e("clientId")}>

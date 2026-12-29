@@ -4,7 +4,7 @@ import { ImagePlus, Loader2 } from "lucide-react";
 import { saveBreedAction, type FormState } from "@/app/admin/actions";
 import { uploadFile } from "@/lib/upload-client";
 import { Field } from "./ui";
-import { Submit } from "./submit";
+import { keepValues, Submit } from "./submit";
 import { labels } from "@/lib/format";
 import type { Breed } from "@/db/schema";
 
@@ -15,7 +15,7 @@ export function BreedForm({ breed }: { breed?: Breed }) {
   const [upErr, setUpErr] = useState<string | null>(null);
   const e = (k: string) => state.fields?.[k];
   return (
-    <form action={action} className="card space-y-4 p-5 md:p-6">
+    <form action={action} onReset={keepValues} className="card space-y-4 p-5 md:p-6">
       {breed && <input type="hidden" name="id" value={breed.id} />}
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Nombre *" name="name" error={e("name")}><input id="name" name="name" defaultValue={breed?.name} className="field" required /></Field>

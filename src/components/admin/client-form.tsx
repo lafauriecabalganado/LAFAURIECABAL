@@ -2,7 +2,7 @@
 import { useActionState } from "react";
 import { saveClientAction, type FormState } from "@/app/admin/actions";
 import { Field } from "./ui";
-import { Submit } from "./submit";
+import { keepValues, Submit } from "./submit";
 import { labels } from "@/lib/format";
 import type { Client } from "@/db/schema";
 
@@ -14,7 +14,7 @@ export function ClientForm({ client, agents = [] }: { client?: Client; agents?: 
   const [state, action] = useActionState<FormState, FormData>(saveClientAction, {});
   const e = (k: string) => state.fields?.[k];
   return (
-    <form action={action} className="space-y-5">
+    <form action={action} onReset={keepValues} className="space-y-5">
       {client && <input type="hidden" name="id" value={client.id} />}
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-5">Datos del cliente</h2>

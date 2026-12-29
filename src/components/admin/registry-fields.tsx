@@ -3,8 +3,9 @@
 import { useRef, useState } from "react";
 import { ChevronDown, ImagePlus, Plus, Trash2 } from "lucide-react";
 import type { Animal } from "@/db/schema";
-import { ancestorKeys, ancestorLabels, evalRows, evalTraits, hasEvaluation, registryFlags, type Ancestor, type AncestorKey, type EvalKey, type EvalRow, type Registry, type Show } from "@/lib/registry";
+import { evalRows, evalTraits, hasEvaluation, registryFlags, type Ancestor, type EvalKey, type EvalRow, type Registry, type Show } from "@/lib/registry";
 import { uploadFile } from "@/lib/upload-client";
+import { countFamily, PATHS, PedigreeEditor, type Family, type Path } from "./pedigree-editor";
 import { Field } from "./ui";
 
 type TextKey = { [K in keyof Registry]-?: Registry[K] extends string | undefined ? K : never }[keyof Registry];
@@ -25,8 +26,12 @@ function Fold({ title, hint, open, children }: { title: string; hint: string; op
 }
 
 /** Campos del certificado de Asocebú. Todo viaja en un solo campo oculto `asocebu` (JSON). */
-export function RegistryFields({ animal, defaults, error }: { animal?: Animal; defaults?: Registry; error?: Record<string, string> }) {
+export function RegistryFields({ animal, animalName, defaults, error }: { animal?: Animal; animalName: string; defaults?: Registry; error?: Record<string, string> }) {
   const [r, setR] = useState<Registry>(animal?.asocebu ?? defaults ?? {});
+  const [parents, setParents] = useState({
+    sireName: animal?.sireName ?? "", sireRegistration: animal?.sireRegistration ?? "",
+    damName: animal?.damName ?? "", damRegistration: animal?.damRegistration ?? "",
+  });
   const [busy, setBusy] = useState(false);
   const [brandError, setBrandError] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
@@ -37,8 +42,6 @@ export function RegistryFields({ animal, defaults, error }: { animal?: Animal; d
       <input id={`reg-${k}`} type={type} value={(r[k] as string) ?? ""} onChange={(ev) => setR({ ...r, [k]: ev.target.value })} className="field" placeholder={placeholder} />
     </Field>
   );
-  const setAncestor = (k: AncestorKey, f: keyof Ancestor, v: string) =>
-    setR((x) => ({ ...x, ancestors: { ...x.ancestors, [k]: { ...x.ancestors?.[k], [f]: v } } }));
   const setEval = (k: EvalKey, f: EvalRow, v: string) =>
     setR((x) => ({ ...x, evaluation: { ...x.evaluation, [k]: { ...x.evaluation?.[k], [f]: v } } }));
   const shows = r.shows ?? [];
@@ -58,38 +61,19 @@ export function RegistryFields({ animal, defaults, error }: { animal?: Animal; d
     }
   };
 
-  const ancestorRow = (k: AncestorKey) => (
-    <fieldset key={k} className={k.length === 3 ? "ml-4 border-l border-line pl-4 md:ml-8" : ""}>
-      <legend className="label">{ancestorLabels[k]}</legend>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-[2fr_1fr_1.2fr]">
-        {(["name", "number", "registration"] as const).map((f) => (
-          <input
-            key={f}
-            aria-label={`${ancestorLabels[k]}: ${{ name: "nombre", number: "número", registration: "registro" }[f]}`}
-            placeholder={{ name: "Nombre", number: "Número", registration: "Registro" }[f]}
-            value={r.ancestors?.[k]?.[f] ?? ""}
-            onChange={(ev) => setAncestor(k, f, ev.target.value)}
-            className={`field ${f === "name" ? "col-span-2 md:col-span-1" : "font-mono"}`}
-          />
-        ))}
-      </div>
-    </fieldset>
-  );
-
-  const parent = (side: "sire" | "dam") => {
-    const s = side === "sire";
-    const label = s ? "Padre" : "Madre";
-    return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-[2fr_1fr_1.2fr]">
-          <Field label={label} name={`${side}Name`} className="col-span-2 md:col-span-1"><input id={`${side}Name`} name={`${side}Name`} defaultValue={(s ? animal?.sireName : animal?.damName) ?? ""} className="field" placeholder="Nombre" /></Field>
-          {input(s ? "sireNumber" : "damNumber", "Número", s ? "323/20" : "452/50")}
-          <Field label="Registro" name={`${side}Registration`}><input id={`${side}Registration`} name={`${side}Registration`} defaultValue={(s ? animal?.sireRegistration : animal?.damRegistration) ?? ""} className="field font-mono" placeholder={s ? "MGY089659" : "HGY061185"} /></Field>
-        </div>
-        {ancestorKeys.filter((k) => k[0] === (s ? "p" : "m")).map(ancestorRow)}
-      </div>
-    );
+  // Padre y madre se guardan en columnas propias; los demás, dentro del registro.
+  const family: Family = {
+    ...r.ancestors,
+    p: { name: parents.sireName, number: r.sireNumber, registration: parents.sireRegistration },
+    m: { name: parents.damName, number: r.damNumber, registration: parents.damRegistration },
   };
+  const setFamily = (path: Path, v: Ancestor) => {
+    if (path !== "p" && path !== "m") return setR((x) => ({ ...x, ancestors: { ...x.ancestors, [path]: v } }));
+    const side = path === "p" ? "sire" : "dam";
+    setParents((x) => ({ ...x, [`${side}Name`]: v.name ?? "", [`${side}Registration`]: v.registration ?? "" }));
+    setR((x) => ({ ...x, [`${side}Number`]: v.number ?? "" }));
+  };
+  const known = countFamily(family);
 
   return (
     <>
@@ -138,8 +122,9 @@ export function RegistryFields({ animal, defaults, error }: { animal?: Animal; d
         </div>
       </section>
 
-      <Fold title="Genealogía" hint="Padres, abuelos y bisabuelos con su número y registro" open>
-        <div className="grid gap-10">{parent("sire")}{parent("dam")}</div>
+      {Object.entries(parents).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+      <Fold title="Genealogía" hint={known ? `${known} de ${PATHS.length} antepasados anotados` : "Empiece por el padre o la madre y siga hasta donde tenga datos"} open>
+        <PedigreeEditor animalName={animalName} family={family} onChange={setFamily} />
       </Fold>
 
       <Fold title="Evaluación genética Asocebú" hint="Número, haciendas, diferencia y exactitud. Déjela vacía si no ha sido evaluado." open={hasEvaluation(r)}>

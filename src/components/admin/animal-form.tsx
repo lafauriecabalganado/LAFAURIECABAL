@@ -1,12 +1,12 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { saveAnimalAction, type FormState } from "@/app/admin/actions";
 import { MediaGallery } from "./media-gallery";
 import { Field } from "./ui";
 import { ScanField } from "@/components/devices/scan-field";
 import { formatEid } from "@/lib/devices/parse";
 import { RegistryFields } from "./registry-fields";
-import { Submit } from "./submit";
+import { keepValues, Submit } from "./submit";
 import { depLabels, labels } from "@/lib/format";
 import type { Animal, Breed } from "@/db/schema";
 import type { Registry } from "@/lib/registry";
@@ -31,17 +31,18 @@ export function AnimalForm({
 }) {
   const animal: Partial<Animal> | undefined = saved ?? draft;
   const [state, action] = useActionState<FormState, FormData>(saveAnimalAction, {});
+  const [name, setName] = useState(animal?.name ?? "");
   const e = (k: string) => state.fields?.[k];
 
   return (
-    <form action={action} className="space-y-5">
+    <form action={action} onReset={keepValues} className="space-y-5">
       {saved && <input type="hidden" name="id" value={saved.id} />}
 
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-5">Identificación</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Nombre *" name="name" error={e("name")}>
-            <input id="name" name="name" defaultValue={animal?.name} className="field" required />
+            <input id="name" name="name" defaultValue={animal?.name} onChange={(ev) => setName(ev.target.value)} className="field" required />
           </Field>
           <Field label="Raza *" name="breedId" error={e("breedId")}>
             <select id="breedId" name="breedId" defaultValue={animal?.breedId ?? ""} className="field" required>
@@ -89,7 +90,7 @@ export function AnimalForm({
         </div>
       </section>
 
-      <RegistryFields animal={saved} defaults={registryDefaults} error={state.fields} />
+      <RegistryFields animal={saved} animalName={name} defaults={registryDefaults} error={state.fields} />
 
       <section className="card p-5 md:p-6">
         <h2 className="eyebrow mb-1">DEP · Diferencias esperadas de progenie</h2>

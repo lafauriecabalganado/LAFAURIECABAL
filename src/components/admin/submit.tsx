@@ -18,3 +18,6 @@ export function Submit({ children, className, confirm }: { children: React.React
     </button>
   );
 }
+
+/** React vacía el formulario al terminar la acción. Si hubo un error, lo escrito debe seguir ahí. */
+export const keepValues = (e: React.FormEvent<HTMLFormElement>) => e.preventDefault();
