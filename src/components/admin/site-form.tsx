@@ -154,8 +154,8 @@ export function SiteForm({ content, updatedAt }: { content: SiteContent; updated
             )}
             <div className="absolute inset-x-6 bottom-6">
               <p className="eyebrow !text-[0.55rem]">{hero.eyebrow}</p>
-              <p className="font-display mt-2 text-5xl leading-[0.95] font-light break-words">{hero.line1 || "—"}</p>
-              <p className="font-display text-gold-gradient text-5xl leading-[0.95] font-light break-words italic">{hero.line2}</p>
+              <p className="font-display mt-2 text-5xl leading-[0.92] font-light break-words">{hero.line1 || "—"}</p>
+              <p className="font-display text-gold-gradient -mt-[0.1em] -mb-[0.14em] pb-[0.22em] text-5xl leading-[0.92] font-light break-words italic">{hero.line2}</p>
               <p className="mt-3 line-clamp-3 text-xs text-mist">{hero.subtitle}</p>
               <div className="mt-4 flex gap-2">
                 <span className="rounded-full bg-gold px-3 py-1.5 text-[0.65rem] font-semibold text-ink">Ver catálogo</span>

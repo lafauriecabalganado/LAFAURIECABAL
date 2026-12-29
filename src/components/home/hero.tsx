@@ -57,9 +57,10 @@ export function Hero({ content }: { content: SiteContent["hero"] }) {
       <div className="h-stage relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-end px-5 pb-[calc(var(--tabbar-h)+var(--safe-bottom)+3.5rem)] md:justify-center md:px-8 md:pb-0">
         <p className="h-eyebrow eyebrow">{content.eyebrow}</p>
         <h1 className="font-display mt-5 text-[clamp(3.2rem,11vw,9.5rem)] leading-[0.92] font-light">
-          <span className="block overflow-hidden pb-[0.08em]"><span className="h-line block">{content.line1}</span></span>
-          <span className="block overflow-hidden pb-[0.08em]">
-            <span className="h-line text-gold-gradient block italic">{content.line2}</span>
+          {/* El espacio inferior deja ver completas letras como la «q»; el margen negativo acerca las líneas. */}
+          <span className="-mb-[0.32em] block overflow-hidden"><span className="h-line block pb-[0.22em]">{content.line1}</span></span>
+          <span className="-mb-[0.14em] block overflow-hidden">
+            <span className="h-line text-gold-gradient block pb-[0.22em] italic">{content.line2}</span>
           </span>
         </h1>
         <p className="h-sub mt-6 max-w-md text-[1.05rem] leading-relaxed text-mist md:text-lg">

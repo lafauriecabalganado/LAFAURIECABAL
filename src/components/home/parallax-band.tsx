@@ -16,7 +16,7 @@ export function ParallaxBand({ lines }: { lines: [string, string] }) {
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const st = { trigger: root.current, start: "top bottom", end: "bottom top", scrub: true };
       gsap.fromTo(".pb-a", { xPercent: 0 }, { xPercent: -25, ease: "none", scrollTrigger: st });
-      gsap.fromTo(".pb-b", { xPercent: -25 }, { xPercent: 0, ease: "none", scrollTrigger: st });
+      gsap.fromTo(".pb-b", { x: () => -0.25 * innerWidth }, { x: 0, ease: "none", scrollTrigger: { ...st, invalidateOnRefresh: true } });
       gsap.fromTo(".pb-img", { yPercent: -12 }, { yPercent: 12, ease: "none", scrollTrigger: st });
     },
     { scope: root },
@@ -30,7 +30,7 @@ export function ParallaxBand({ lines }: { lines: [string, string] }) {
       <p className="pb-a font-display text-[16vw] leading-none whitespace-nowrap text-white/[0.14] md:text-[11vw]">
         {Array(4).fill(lines[0]).join(" · ")}
       </p>
-      <p className="pb-b font-display text-gold-gradient text-[16vw] leading-none whitespace-nowrap italic opacity-60 md:text-[11vw]">
+      <p className="pb-b font-display text-gold-gradient -mb-[0.25em] w-max pb-[0.25em] text-[16vw] leading-none whitespace-nowrap italic opacity-60 md:text-[11vw]">
         {Array(4).fill(lines[1]).join(" · ")}
       </p>
     </div>
