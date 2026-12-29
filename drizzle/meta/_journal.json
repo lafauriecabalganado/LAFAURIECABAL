@@ -64,6 +64,13 @@
       "when": 1798576588244,
       "tag": "0008_inquiry_email_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798584758423,
+      "tag": "0009_ranchers",
+      "breakpoints": true
     }
   ]
 }

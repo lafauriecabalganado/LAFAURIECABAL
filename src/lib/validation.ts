@@ -7,6 +7,7 @@ import { z } from "zod";
 import { todayBogota } from "./format";
 import { normalizeEid } from "./devices/parse";
 import { donorPurposes, goalKeys, serviceKeys, type DonorPurpose } from "./offer";
+import { rancherStatusKeys } from "./ranchers";
 import { ancestorKeys, evalRows, evalTraits, type EvalKey, type EvalRow, type Registry } from "./registry";
 
 // Mensajes de validación en español.
@@ -248,6 +249,20 @@ export const manualInquiryInput = inquiryInput.omit({ animalId: true, website: t
   status: z.enum(["nueva", "en_gestion", "descartada"]).catch("nueva"),
   dataConsent: bool.default(false),
 }).refine((d) => d.email || d.phone, { path: ["phone"], error: "Escriba un teléfono o un correo" });
+
+/** Ganadero del directorio. */
+export const rancherInput = z.object({
+  fullName: text(160).min(2, "Escriba el nombre"),
+  docNumber: z.string().trim().transform((v) => v.replace(/[\s.]/g, "")).pipe(z.string().max(30)).transform((v) => v || null).nullish(),
+  phone,
+  email: email.nullish().or(z.literal("").transform(() => null)),
+  department: text(80).min(2, "Escriba el departamento"),
+  municipality: text(80).min(2, "Escriba el municipio"),
+  vereda: optText(120),
+  animals: optInt.transform((v) => v ?? 0),
+  status: z.enum(rancherStatusKeys).default("sin_contactar"),
+  notes: optText(4000),
+});
 
 /** Donadora que ofrece otra finca desde /donadoras/ofrecer. */
 export const donorInput = inquiryInput.omit({ animalId: true, service: true, message: true }).extend({

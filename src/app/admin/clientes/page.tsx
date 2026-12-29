@@ -38,7 +38,7 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
       {!r.items.length ? (
         <Empty title="Sin clientes" text="Cree un cliente o convierta una consulta web." />
       ) : (
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {r.items.map((c) => (
             <article key={c.id} className="card p-4 transition-colors hover:border-gold/25">
             <Link href={`/admin/clientes/${c.id}`} className="flex items-center gap-4">

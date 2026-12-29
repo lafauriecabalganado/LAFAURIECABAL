@@ -29,6 +29,7 @@ export function Stat({ label, value, hint, icon: Icon, href }: { label: string; 
 }
 
 const tones: Record<string, string> = {
+  sin_contactar: "bg-white/10 text-mist", contactado: "bg-warn/15 text-warn", interesado: "bg-ok/15 text-ok", no_contactar: "bg-bad/15 text-bad",
   disponible: "bg-ok/15 text-ok", activo: "bg-ok/15 text-ok", pagada: "bg-ok/15 text-ok", entregada: "bg-ok/15 text-ok", convertida: "bg-ok/15 text-ok",
   reservado: "bg-warn/15 text-warn", reservada: "bg-warn/15 text-warn", prospecto: "bg-gold/15 text-gold", cotizada: "bg-gold/15 text-gold", nueva: "bg-gold/15 text-gold", en_gestion: "bg-warn/15 text-warn",
   vendido: "bg-white/10 text-mist", inactivo: "bg-white/10 text-dim", no_disponible: "bg-white/10 text-dim", cancelada: "bg-bad/15 text-bad", descartada: "bg-white/10 text-dim",

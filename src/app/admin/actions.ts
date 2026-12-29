@@ -25,6 +25,7 @@ import {
   formToObject,
   interactionInput,
   manualInquiryInput,
+  rancherInput,
   saleInput,
   zodErrors,
 } from "@/lib/validation";
@@ -34,6 +35,7 @@ import { AuthError, assertRole, type Role } from "@/server/session";
 import * as svc from "@/server/services";
 import * as agents from "@/server/agents";
 import * as books from "@/server/expenses";
+import * as directory from "@/server/ranchers";
 import { siteUrl } from "@/lib/brand";
 import { saveSiteContent } from "@/server/site-content";
 import { siteContentSchema } from "@/lib/site-content";
@@ -47,7 +49,8 @@ async function ipHash() {
 
 function fail(e: unknown): FormState {
   if (e instanceof AuthError) return { error: e.message };
-  if (e instanceof Error && /unique|duplicate/i.test(e.message)) return { error: "Ya existe un registro con ese identificador (registro / documento)." };
+  // Drizzle envuelve el error de la base de datos en `cause`.
+  if (e instanceof Error && /unique|duplicate/i.test(`${e.message} ${(e.cause as Error | undefined)?.message ?? ""}`)) return { error: "Ya existe un registro con ese identificador (registro / documento)." };
   if (e instanceof Error && e.message.length < 200 && !/sql|postgres|relation|failed query/i.test(e.message)) return { error: e.message };
   console.error("[admin]", e);
   return { error: "No se pudo completar la operación." };
@@ -367,6 +370,37 @@ export async function saveInquiryAction(_: FormState, fd: FormData): Promise<For
 
 export async function deleteInquiryAction(_: FormState, fd: FormData) {
   return remove("admin", fd, "inquiry", async (id) => void (await svc.deleteInquiry(id)));
+}
+
+/* ─────────────── Directorio ganadero ─────────────── */
+
+export async function saveRancherAction(_: FormState, fd: FormData): Promise<FormState> {
+  let id: string;
+  try {
+    const user = await assertRole("vendedor");
+    const editId = editIdOf(fd);
+    const parsed = rancherInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    id = await directory.saveRancher(parsed.data, editId);
+    await audit({ type: "user", id: user.id }, editId ? "rancher.update" : "rancher.create", { type: "rancher", id }, {}, await ipHash());
+    revalidatePath("/admin/directorio", "layout");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect(`/admin/directorio/${id}`);
+}
+
+export async function convertRancherAction(fd: FormData) {
+  const user = await assertRole("vendedor");
+  const id = uuid.parse(fd.get("id"));
+  const clientId = await directory.convertRancher(id, user.id);
+  await audit({ type: "user", id: user.id }, "rancher.convert", { type: "rancher", id }, { clientId });
+  revalidatePath("/admin", "layout");
+  redirect(`/admin/clientes/${clientId}`);
+}
+
+export async function deleteRancherAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "rancher", (id) => directory.deleteRancher(id));
 }
 
 /* ─────────────── Llaves de API ─────────────── */

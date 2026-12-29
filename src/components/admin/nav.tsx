@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import clsx from "clsx";
 import {
-  Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Plus, ScanLine, Handshake, Wallet,
+  Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Plus, ScanLine, Handshake, Wallet, BookUser,
 } from "lucide-react";
 import { PublishSheet, canPublish } from "./publish-sheet";
 import { useState } from "react";
@@ -15,6 +15,7 @@ const items = [
   { href: "/admin", label: "Tablero", icon: LayoutDashboard, min: "lector" },
   { href: "/admin/bovinos", label: "Bovinos", icon: Beef, min: "lector" },
   { href: "/admin/clientes", label: "Clientes", icon: Users, min: "lector" },
+  { href: "/admin/directorio", label: "Directorio", icon: BookUser, min: "vendedor" },
   { href: "/admin/ventas", label: "Ventas", icon: Receipt, min: "lector" },
   { href: "/admin/gastos", label: "Gastos y costos", icon: Wallet, min: "admin" },
   { href: "/admin/comisionistas", label: "Comisionistas", icon: Handshake, min: "vendedor" },

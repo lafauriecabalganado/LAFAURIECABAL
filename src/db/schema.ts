@@ -4,6 +4,7 @@
  */
 import type { ExpenseCategory } from "../lib/expenses";
 import type { DonorOffer, InquiryKind, ServiceKey } from "../lib/offer";
+import type { Farm, RancherStatus } from "../lib/ranchers";
 import type { Registry } from "../lib/registry";
 import { relations, sql } from "drizzle-orm";
 import {
@@ -460,6 +461,43 @@ export const inquiries = pgTable("inquiries", {
   ...timestamps,
 });
 
+/**
+ * Directorio ganadero: posibles compradores cargados de un reporte. Va aparte de `clients` para que no
+ * altere las cuentas del tablero; al interesarse, se pasan a clientes.
+ */
+export const ranchers = pgTable(
+  "ranchers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    docNumber: text("doc_number").unique(),
+    fullName: text("full_name").notNull(),
+    phone: text("phone"),
+    email: text("email"),
+    /** Finca principal: la de más animales. */
+    department: text("department").notNull(),
+    municipality: text("municipality").notNull(),
+    vereda: text("vereda"),
+    /** Suma de los animales de todas sus fincas. */
+    animals: integer("animals").notNull().default(0),
+    farms: jsonb("farms").$type<Farm[]>().notNull().default([]),
+    /** «Córdoba» y «Córdoba|Montería» por cada finca, para filtrar. */
+    places: text("places").array().notNull().default(sql`'{}'::text[]`),
+    search: text("search").notNull(),
+    status: text("status").$type<RancherStatus>().notNull().default("sin_contactar"),
+    notes: text("notes"),
+    source: text("source"),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("ranchers_animals_idx").on(t.animals.desc().nullsFirst(), t.id),
+    index("ranchers_places_idx").using("gin", t.places),
+    index("ranchers_search_idx").using("gin", sql`to_tsvector('simple', ${t.search})`),
+    index("ranchers_status_idx").on(t.status),
+    index("ranchers_client_idx").on(t.clientId),
+  ],
+).enableRLS();
+
 /* ─────────────────────────────── API, auditoría, analítica ─────────────────────────────── */
 
 export const apiKeys = pgTable("api_keys", {
@@ -566,6 +604,7 @@ export type Client = typeof clients.$inferSelect;
 export type Sale = typeof sales.$inferSelect;
 export type Inquiry = typeof inquiries.$inferSelect;
 export type Agent = typeof agents.$inferSelect;
+export type Rancher = typeof ranchers.$inferSelect;
 export type Commission = typeof commissions.$inferSelect;
 
 /** Contenido editable del sitio público (portada, cifras, contacto, redes, aviso). */
