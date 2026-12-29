@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Handshake, MousePointerClick, Plus, Users, Wallet } from "lucide-react";
 import { CommissionList } from "@/components/agents/commission-list";
+import { deleteAgentAction } from "@/app/admin/actions";
+import { RowActions } from "@/components/admin/crud";
 import { Empty, PageHeader, Stat } from "@/components/admin/ui";
 import { formatCop, formatNumber } from "@/lib/format";
 import { formatPct } from "@/lib/referral";
@@ -49,7 +51,8 @@ export default async function Comisionistas() {
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {agents.map((a) => (
-            <Link key={a.id} href={`/admin/comisionistas/${a.id}`} className="card group block p-5 transition-all duration-500 hover:-translate-y-0.5 hover:border-gold/30">
+            <article key={a.id} className="card p-5 transition-colors hover:border-gold/30">
+            <Link href={`/admin/comisionistas/${a.id}`} className="group block">
               <div className="flex items-start gap-3">
                 <span className="gold-squircle grid h-12 w-12 shrink-0 place-items-center rounded-[15px] font-display text-lg">
                   {a.fullName.split(" ").slice(0, 2).map((w) => w[0]).join("")}
@@ -78,6 +81,14 @@ export default async function Comisionistas() {
                 <span className="text-dim">Pagado {formatCop(a.metrics.commissions.pagada)}</span>
               </div>
             </Link>
+            <RowActions
+              className="mt-4"
+              name={a.fullName}
+              view={`/admin/comisionistas/${a.id}`}
+              edit={isAdmin ? `/admin/comisionistas/${a.id}/editar` : undefined}
+              remove={isAdmin ? { action: deleteAgentAction, id: a.id, detail: "Su link deja de funcionar. Las ventas y los clientes que trajo se conservan, sin su nombre. No se puede deshacer." } : undefined}
+            />
+            </article>
           ))}
         </div>
       )}

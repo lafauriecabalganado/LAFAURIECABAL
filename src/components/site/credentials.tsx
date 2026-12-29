@@ -1,6 +1,6 @@
 import { BadgeCheck, FlaskConical, Globe2, Warehouse } from "lucide-react";
 
-/** Respaldo de la empresa. El número ICA se escribe en CRM → Sitio web. */
+/** Respaldo de la empresa. El número ICA se escribe en CRM → Configuración → Sitio web. */
 export function Credentials({ ica }: { ica: string }) {
   const items = [
     { icon: Warehouse, title: "Central de donadoras", text: "Alojamiento y manejo especializado" },

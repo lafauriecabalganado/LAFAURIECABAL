@@ -5,13 +5,14 @@ import "server-only";
  */
 import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
+import type { Sale } from "@/db/schema";
 import { syncCommission } from "./agents";
 import { slugify } from "@/lib/format";
 import type { Registry } from "@/lib/registry";
 import { serviceOptions } from "@/lib/offer";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
-import type { breedInput, saleInput, interactionInput, inquiryInput } from "@/lib/validation";
+import type { breedInput, saleInput, interactionInput, inquiryInput, manualInquiryInput } from "@/lib/validation";
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
 
@@ -298,6 +299,14 @@ export async function addInteraction(data: z.infer<typeof interactionInput>, use
   return row;
 }
 
+export async function updateInteraction(id: string, data: Pick<z.infer<typeof interactionInput>, "type" | "summary" | "nextFollowUp">) {
+  const [row] = await db.update(t.interactions).set({ type: data.type, summary: data.summary, nextFollowUp: data.nextFollowUp ?? null }).where(eq(t.interactions.id, id)).returning();
+  if (!row) throw new Error("Esta nota ya no existe.");
+  return row;
+}
+
+export const deleteInteraction = (id: string) => db.delete(t.interactions).where(eq(t.interactions.id, id));
+
 /* ──────────────────────────────── Ventas ──────────────────────────────── */
 
 export async function listSales(f: { status?: string; clientId?: string; agentId?: string; page?: number; limit?: number } = {}) {
@@ -336,42 +345,80 @@ export async function listSales(f: { status?: string; clientId?: string; agentId
   };
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type StockLine = Pick<Sale, "animalId" | "quantity" | "status"> | null | undefined;
+/** Una cotización o una venta cancelada no apartan el animal ni descuentan unidades. */
+const holds = (s: Pick<Sale, "status">) => s.status !== "cotizada" && s.status !== "cancelada";
+
+/** Ajusta el inventario al crear, corregir o borrar una venta. Llamar con la venta ya guardada (o ya borrada). */
+async function syncStock(tx: Tx, before: StockLine, after: StockLine) {
+  for (const id of new Set([before?.animalId, after?.animalId])) {
+    if (!id) continue;
+    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, id) });
+    if (!animal) continue;
+    const used = (l: StockLine) => (l && l.animalId === id && holds(l) ? l.quantity : 0);
+    const was = used(before);
+    const now = used(after);
+    if (animal.productType === "ejemplar" || animal.productType === "prenez") {
+      if (!was && !now) continue;
+      const rows = await tx.select({ status: t.sales.status }).from(t.sales).where(eq(t.sales.animalId, id));
+      const active = rows.filter(holds);
+      const status = active.some((r) => r.status !== "reservada") ? "vendido" : active.length ? "reservado" : "disponible";
+      // Un animal retirado del catálogo no vuelve a ofrecerse solo.
+      if (status === "disponible" && animal.status === "no_disponible") continue;
+      await tx.update(t.animals).set({ status }).where(eq(t.animals.id, id));
+    } else if (animal.units != null && was !== now) {
+      const left = animal.units + was - now;
+      if (left < 0) throw new Error(`Solo quedan ${animal.units + was} unidades de ${animal.name}.`);
+      const status = left === 0 ? "vendido" : animal.status === "vendido" ? "disponible" : animal.status;
+      await tx.update(t.animals).set({ units: left, status }).where(eq(t.animals.id, id));
+    }
+  }
+}
+
+export async function getSale(id: string) {
+  return db.query.sales.findFirst({
+    where: eq(t.sales.id, id),
+    with: { client: { columns: { id: true, fullName: true } }, animal: { columns: { id: true, name: true } }, commission: true },
+  });
+}
+
 export async function saveSale(input: z.infer<typeof saleInput>, userId: string | null, id?: string) {
   return db.transaction(async (tx) => {
     const { commissionPct, ...data } = input;
-    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, data.animalId) });
+    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, data.animalId), columns: { id: true } });
     if (!animal) throw new Error("Bovino no encontrado.");
     const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true } });
     if (!client) throw new Error("Cliente no encontrado.");
+    const prev = id ? await tx.query.sales.findFirst({ where: eq(t.sales.id, id), with: { commission: true } }) : null;
+    if (id && !prev) throw new Error("Esta venta ya no existe.");
     // Comisionista: el elegido; si no se indicó, el de la venta anterior o el que trajo al cliente.
-    let agentId = data.agentId;
-    if (agentId === undefined) {
-      const prev = id ? await tx.query.sales.findFirst({ where: eq(t.sales.id, id), columns: { agentId: true } }) : null;
-      agentId = prev ? prev.agentId : client.agentId;
+    const agentId = data.agentId !== undefined ? data.agentId : prev ? prev.agentId : client.agentId;
+    if (prev?.commission?.status === "pagada" && (agentId !== prev.agentId || data.priceCop * data.quantity !== prev.priceCop * prev.quantity)) {
+      throw new Error("La comisión de esta venta ya se pagó. Para cambiar el valor o el comisionista, primero deshaga ese pago en Comisionistas.");
     }
     const values = { ...data, agentId: agentId ?? null };
     const [row] = id
       ? await tx.update(t.sales).set(values).where(eq(t.sales.id, id)).returning()
       : await tx.insert(t.sales).values({ ...values, createdBy: userId }).returning();
     await syncCommission(tx, row, commissionPct);
-
-    // Sincroniza inventario: ejemplares únicos cambian de estado; pajillas/embriones descuentan unidades.
-    if (animal.productType === "ejemplar" || animal.productType === "prenez") {
-      const status =
-        data.status === "cancelada" ? "disponible" : data.status === "cotizada" ? animal.status : data.status === "reservada" ? "reservado" : "vendido";
-      await tx.update(t.animals).set({ status }).where(eq(t.animals.id, animal.id));
-    } else if (!id && animal.units != null && data.status !== "cancelada" && data.status !== "cotizada") {
-      const left = Math.max(0, animal.units - data.quantity);
-      await tx
-        .update(t.animals)
-        .set({ units: left, status: left === 0 ? "vendido" : animal.status })
-        .where(eq(t.animals.id, animal.id));
-    }
+    await syncStock(tx, prev, row);
     // Un comprador pasa a cliente activo.
     if (data.status === "pagada" || data.status === "entregada") {
       await tx.update(t.clients).set({ status: "activo" }).where(eq(t.clients.id, data.clientId));
     }
     return row;
+  });
+}
+
+export async function deleteSale(id: string) {
+  return db.transaction(async (tx) => {
+    const sale = await tx.query.sales.findFirst({ where: eq(t.sales.id, id), with: { commission: true } });
+    if (!sale) throw new Error("Esta venta ya no existe.");
+    if (sale.commission?.status === "pagada") throw new Error("La comisión de esta venta ya se pagó. Para borrarla, primero deshaga ese pago en Comisionistas.");
+    await tx.delete(t.sales).where(eq(t.sales.id, id)); // su comisión sin pagar se borra con ella
+    await syncStock(tx, sale, null);
+    return sale;
   });
 }
 
@@ -399,12 +446,25 @@ export async function listInquiries(status?: string, kind?: string) {
 
 export const getInquiry = (id: string) => db.query.inquiries.findFirst({ where: eq(t.inquiries.id, id) });
 
+/** Consulta anotada o corregida a mano desde el CRM. Lo que llegó del sitio (donadora, animal, comisionista) se conserva. */
+export async function saveInquiry(data: z.infer<typeof manualInquiryInput>, id?: string) {
+  const values = { ...data, service: data.service ?? null };
+  if (!id) return (await db.insert(t.inquiries).values(values).returning())[0];
+  const prev = await getInquiry(id);
+  if (!prev) throw new Error("Esta consulta ya no existe.");
+  // «Convertida» solo se pone al pasarla a cliente, y no se pierde al corregir datos.
+  const [row] = await db.update(t.inquiries).set({ ...values, status: prev.status === "convertida" ? "convertida" : data.status }).where(eq(t.inquiries.id, id)).returning();
+  return row;
+}
+
+export const deleteInquiry = (id: string) => db.delete(t.inquiries).where(eq(t.inquiries.id, id));
+
 /** Convierte una consulta web en cliente (prospecto) del CRM, sin duplicar por correo. */
 export async function convertInquiry(id: string, userId: string) {
   return db.transaction(async (tx) => {
     const inq = await tx.query.inquiries.findFirst({ where: eq(t.inquiries.id, id) });
     if (!inq) throw new Error("Consulta no encontrada.");
-    let client = await tx.query.clients.findFirst({ where: eq(t.clients.email, inq.email) });
+    let client = inq.email ? await tx.query.clients.findFirst({ where: eq(t.clients.email, inq.email) }) : undefined;
     if (!client) {
       [client] = await tx
         .insert(t.clients)

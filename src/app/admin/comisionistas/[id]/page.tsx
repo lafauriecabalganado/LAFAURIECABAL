@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Inbox, Mail, MessageCircle, MousePointerClick, Pencil, Phone, Receipt, ShieldOff, Users, Wallet } from "lucide-react";
-import { revokePortalAction } from "@/app/admin/actions";
+import { deleteAgentAction, revokePortalAction } from "@/app/admin/actions";
+import { DeleteButton } from "@/components/admin/crud";
 import { ClickChart } from "@/components/agents/click-chart";
 import { CommissionList } from "@/components/agents/commission-list";
 import { LinkShare } from "@/components/agents/link-share";
@@ -34,7 +35,12 @@ export default async function AgentDetail({ params }: { params: Promise<{ id: st
       <PageHeader
         title={a.fullName}
         subtitle={[a.city, `Comisión ${formatPct(a.commissionBps)}`, a.active ? "Activo" : "Inactivo"].filter(Boolean).join(" · ")}
-        action={isAdmin && <Link href={`/admin/comisionistas/${a.id}/editar`} className="btn btn-ghost btn-sm"><Pencil className="h-4 w-4" /> Editar</Link>}
+        action={isAdmin && (
+          <div className="flex items-center gap-2">
+            <Link href={`/admin/comisionistas/${a.id}/editar`} className="btn btn-ghost btn-sm"><Pencil className="h-4 w-4" /> Editar</Link>
+            <DeleteButton action={deleteAgentAction} id={a.id} name={a.fullName} back="/admin/comisionistas" detail="Su link deja de funcionar. Las ventas y los clientes que trajo se conservan, sin su nombre. No se puede deshacer." />
+          </div>
+        )}
       />
 
       <div className="mb-6 flex flex-wrap gap-2">

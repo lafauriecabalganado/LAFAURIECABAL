@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { Plus, Search } from "lucide-react";
+import { deleteClientAction } from "@/app/admin/actions";
+import { RowActions } from "@/components/admin/crud";
+import { Pager } from "@/components/admin/pager";
 import { Badge, Empty, PageHeader } from "@/components/admin/ui";
 import { formatCop, labels } from "@/lib/format";
 import { listClients } from "@/server/services";
@@ -37,7 +40,8 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
       ) : (
         <div className="grid gap-2 md:grid-cols-2">
           {r.items.map((c) => (
-            <Link key={c.id} href={`/admin/clientes/${c.id}`} className="card flex items-center gap-4 p-4 transition-colors hover:border-gold/25 active:scale-[0.99]">
+            <article key={c.id} className="card p-4 transition-colors hover:border-gold/25">
+            <Link href={`/admin/clientes/${c.id}`} className="flex items-center gap-4">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gold/10 font-semibold text-gold">
                 {c.fullName.slice(0, 1).toUpperCase()}
               </span>
@@ -50,9 +54,18 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
                 <span className="mt-1 block text-xs text-mist tabular-nums">{c.purchases ? formatCop(c.totalSpent) : "Sin compras"}</span>
               </span>
             </Link>
+            <RowActions
+              className="mt-4"
+              name={c.fullName}
+              view={`/admin/clientes/${c.id}`}
+              edit={hasRole(user, "vendedor") ? `/admin/clientes/${c.id}/editar` : undefined}
+              remove={hasRole(user, "admin") ? { action: deleteClientAction, id: c.id, detail: "Se borran sus datos y todo su seguimiento. No se puede deshacer. Si tiene ventas no se puede borrar: márquelo como inactivo." } : undefined}
+            />
+            </article>
           ))}
         </div>
       )}
+      <Pager path="/admin/clientes" params={{ q, estado: status }} page={r.page} limit={r.limit} total={r.total} />
     </>
   );
 }

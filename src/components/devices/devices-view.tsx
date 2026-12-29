@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import clsx from "clsx";
-import { Camera, Check, Loader2, Plug, PlugZap, Plus, Radio, ScanLine, Send, Trash2, Unplug } from "lucide-react";
-import { deleteDeviceAction } from "@/app/admin/actions";
+import { Camera, Check, Loader2, Plug, PlugZap, Plus, Radio, ScanLine, Send, Unplug } from "lucide-react";
+import { deleteDeviceAction, deleteReadingAction, renameDeviceAction } from "@/app/admin/actions";
+import { DeleteButton, FormDialog } from "@/components/admin/crud";
 import { KINDS, TRANSPORTS, profileById, type Transport } from "@/lib/devices/profiles";
 import { unsupportedReason } from "@/lib/devices/transports";
 import { formatDateTime } from "@/lib/format";
@@ -17,7 +17,7 @@ type Logged = { id: string; kind: string; value: string; source: string; created
 
 const TECH: Transport[] = ["ble", "bt_serial", "usb_serial", "hid", "camera", "nfc", "api"];
 
-export function DevicesView({ readings, canManage }: { readings: Logged[]; canManage: boolean }) {
+export function DevicesView({ readings, canManage, canDelete }: { readings: Logged[]; canManage: boolean; canDelete: boolean }) {
   const hub = useDevices();
   const [wizard, setWizard] = useState(false);
   const [test, setTest] = useState("");
@@ -109,6 +109,7 @@ export function DevicesView({ readings, canManage }: { readings: Logged[]; canMa
                   <span className="block text-xs text-dim">{r.device ?? (r.source === "api" ? "API" : "Manual")} · {formatDateTime(r.createdAt)}</span>
                 </span>
                 <AnimalLink id={r.animalId} name={r.animalName} />
+                {canDelete && <DeleteButton compact action={deleteReadingAction} id={r.id} name="esta lectura" detail="Se borra solo la lectura; el bovino no cambia." />}
               </li>
             ))}
             {!hub.feed.length && !readings.length && <li className="py-6 text-center text-sm text-mist">Sin lecturas todavía.</li>}
@@ -152,8 +153,6 @@ export function DevicesView({ readings, canManage }: { readings: Logged[]; canMa
 
 function DeviceCard({ d, canManage }: { d: HubDevice; canManage: boolean }) {
   const hub = useDevices();
-  const router = useRouter();
-  const [pending, start] = useTransition();
   const s = hub.states[d.id];
   const Icon = kindIcon[d.kind] ?? Radio;
   const TIcon = transportIcon[d.transport];
@@ -206,21 +205,13 @@ function DeviceCard({ d, canManage }: { d: HubDevice; canManage: boolean }) {
           <button onClick={() => void navigator.clipboard?.writeText(d.id)} className="btn btn-ghost btn-sm"><Check className="h-3.5 w-3.5" /> Copiar ID</button>
         )}
         {canManage && (
-          <button
-            onClick={() => {
-              if (!confirm(`¿Desvincular «${d.name}»? Las lecturas registradas se conservan.`)) return;
-              start(async () => {
-                await hub.disconnect(d.id);
-                await deleteDeviceAction(d.id);
-                router.refresh();
-              });
-            }}
-            disabled={pending}
-            aria-label="Desvincular"
-            className="btn btn-ghost btn-sm ml-auto !px-3 text-mist hover:!text-bad"
-          >
-            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          </button>
+          <>
+            <FormDialog action={renameDeviceAction} id={d.id} title="Editar dispositivo" name={d.name}>
+              <label className="block"><span className="label">Nombre</span><input name="name" defaultValue={d.name} className="field" required maxLength={80} /></label>
+              <p className="text-xs leading-relaxed text-mist">Para cambiar el tipo de conexión, bórrelo y vincúlelo de nuevo.</p>
+            </FormDialog>
+            <DeleteButton action={deleteDeviceAction} id={d.id} name={d.name} before={() => hub.disconnect(d.id)} detail="Se desvincula de este CRM. Sus lecturas se conservan." />
+          </>
         )}
       </div>
     </article>

@@ -1,5 +1,5 @@
 /**
- * Contenido del sitio público que el equipo edita desde CRM → Sitio web.
+ * Contenido del sitio público que el equipo edita desde CRM → Configuración → Sitio web.
  * Si no hay nada guardado, se usan estos valores por defecto.
  */
 import { z } from "zod";

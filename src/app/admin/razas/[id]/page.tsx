@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
-import { Trash2 } from "lucide-react";
 import { BreedForm } from "@/components/admin/breed-form";
 import { PageHeader } from "@/components/admin/ui";
-import { Submit } from "@/components/admin/submit";
+import { DeleteButton } from "@/components/admin/crud";
 import { deleteBreedAction } from "@/app/admin/actions";
 import { getBreed } from "@/server/services";
 import { requireUser } from "@/server/session";
@@ -18,12 +17,7 @@ export default async function EditBreed({ params }: PageProps<"/admin/razas/[id]
     <>
       <PageHeader
         title={b.name}
-        action={
-          <form action={deleteBreedAction}>
-            <input type="hidden" name="id" value={b.id} />
-            <Submit className="btn-danger btn-sm" confirm="¿Eliminar esta raza? Solo es posible si no tiene bovinos."><Trash2 className="h-4 w-4" /> Eliminar</Submit>
-          </form>
-        }
+        action={<DeleteButton action={deleteBreedAction} id={b.id} name={b.name} back="/admin/razas" detail="Solo se puede borrar si no tiene bovinos. No se puede deshacer." />}
       />
       <BreedForm breed={b} />
     </>

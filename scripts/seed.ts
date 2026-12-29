@@ -73,7 +73,8 @@ const animals = [
 async function main() {
   const email = process.env.SEED_ADMIN_EMAIL ?? "admin@lafauriecabal.co";
   const password = process.env.SEED_ADMIN_PASSWORD;
-  const existing = await db.query.user.findFirst({ where: eq(t.user.email, email) });
+  // Basta con que exista algún administrador: si le cambian el correo, no se crea otro.
+  const existing = await db.query.user.findFirst({ where: eq(t.user.role, "admin") });
   if (!existing) {
     if (!password || password.length < 12) {
       throw new Error("Defina SEED_ADMIN_PASSWORD (mín. 12 caracteres) en .env.local o en las variables de Vercel antes de sembrar.");
@@ -82,15 +83,20 @@ async function main() {
     await db.insert(t.user).values({ id, name: process.env.SEED_ADMIN_NAME ?? "Administrador", email, emailVerified: true, role: "admin" });
     await db.insert(t.account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: await hashPassword(password) });
     console.log(`✓ Administrador creado: ${email}`);
-  } else console.log(`• Administrador ya existe: ${email}`);
+  } else console.log("• Ya hay un administrador");
+
+  // Este script corre en cada publicación: si ya hay datos, lo que se borró en el CRM debe seguir borrado.
+  const used = (await db.query.breeds.findFirst()) || (await db.query.animals.findFirst()) || (await db.query.auditLogs.findFirst());
+  if (used) {
+    console.log("• Ya hay datos: no se siembra el catálogo de ejemplo");
+    process.exit(0);
+  }
 
   const breedIds: Record<string, string> = {};
   for (const [i, b] of breeds.entries()) {
     const slug = b.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
     const imageUrl = existsSync(`./public/images/razas/${slug}.jpg`) ? `/images/razas/${slug}.jpg` : null;
-    const found = await db.query.breeds.findFirst({ where: eq(t.breeds.slug, slug) });
-    if (found && !found.imageUrl && imageUrl) await db.update(t.breeds).set({ imageUrl }).where(eq(t.breeds.id, found.id));
-    const row = found ?? (await db.insert(t.breeds).values({ ...b, slug, imageUrl, sortOrder: i, featured: i < 6 }).returning())[0];
+    const [row] = await db.insert(t.breeds).values({ ...b, slug, imageUrl, sortOrder: i, featured: i < 6 }).returning();
     breedIds[b.name] = row.id;
   }
   console.log(`✓ ${breeds.length} razas`);

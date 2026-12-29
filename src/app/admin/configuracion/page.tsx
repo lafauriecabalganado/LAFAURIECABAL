@@ -1,17 +1,52 @@
 import Link from "next/link";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { ExternalLink } from "lucide-react";
 import { Badge, PageHeader, Section } from "@/components/admin/ui";
-import { ApiKeyForm } from "@/components/admin/api-key-form";
+import { DeleteButton, FormDialog } from "@/components/admin/crud";
+import { ApiKeyForm, ScopeFields } from "@/components/admin/api-key-form";
+import { SiteForm } from "@/components/admin/site-form";
 import { UserForm } from "@/components/admin/user-form";
-import { revokeApiKeyAction, setUserStatusAction } from "@/app/admin/actions";
+import { deleteApiKeyAction, deleteUserAction, revokeApiKeyAction, setUserStatusAction, updateApiKeyAction, updateUserAction } from "@/app/admin/actions";
 import { db, t } from "@/db";
 import { formatDateTime, labels } from "@/lib/format";
 import { requireUser } from "@/server/session";
+import { getSiteContent } from "@/server/site-content";
 
 export const metadata = { title: "Configuración" };
 
-export default async function Config() {
+const tabs = { sitio: "Sitio web", equipo: "Equipo", api: "Llaves de API", auditoria: "Auditoría" };
+type Tab = keyof typeof tabs;
+
+export default async function Config({ searchParams }: PageProps<"/admin/configuracion">) {
   const me = await requireUser("admin");
+  const { ver } = await searchParams;
+  const tab: Tab = typeof ver === "string" && ver in tabs ? (ver as Tab) : "sitio";
+  return (
+    <>
+      <PageHeader
+        title="Configuración"
+        subtitle="La página, su equipo, las conexiones con otros sistemas y el registro de cambios."
+        action={tab === "sitio" && <Link href="/" target="_blank" className="btn btn-ghost btn-sm"><ExternalLink className="h-4 w-4" /> Ver sitio</Link>}
+      />
+      <nav aria-label="Configuración" className="no-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
+        {Object.entries(tabs).map(([k, label]) => (
+          <Link key={k} href={`/admin/configuracion?ver=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip !min-h-11 shrink-0 !px-4 !text-sm ${tab === k ? "!bg-gold !text-ink" : ""}`}>{label}</Link>
+        ))}
+      </nav>
+      {tab === "sitio" ? <Site /> : <System me={me} tab={tab} />}
+    </>
+  );
+}
+
+async function Site() {
+  const [content, row] = await Promise.all([
+    getSiteContent(),
+    db.query.siteSettings.findFirst({ where: eq(t.siteSettings.key, "site"), columns: { updatedAt: true } }),
+  ]);
+  return <SiteForm content={content} updatedAt={row ? formatDateTime(row.updatedAt) : undefined} />;
+}
+
+async function System({ me, tab }: { me: { id: string }; tab: Exclude<Tab, "sitio"> }) {
   const [keys, users, logs] = await Promise.all([
     db.query.apiKeys.findMany({ orderBy: desc(t.apiKeys.createdAt) }),
     db.query.user.findMany({ orderBy: desc(t.user.createdAt) }),
@@ -20,10 +55,8 @@ export default async function Config() {
   const userName = new Map(users.map((u) => [u.id, u.name]));
 
   return (
-    <>
-      <PageHeader title="Configuración" subtitle="Equipo, integraciones por API y auditoría." />
       <div className="space-y-4">
-        <Section title="Equipo">
+        {tab === "equipo" && <Section title="Equipo">
           <ul className="mb-6 divide-y divide-line">
             {users.map((u) => (
               <li key={u.id} className="flex flex-wrap items-center gap-3 py-3">
@@ -39,13 +72,25 @@ export default async function Config() {
                     <button className="btn btn-ghost btn-sm">{u.active ? "Desactivar" : "Reactivar"}</button>
                   </form>
                 )}
+                <FormDialog action={updateUserAction} id={u.id} title={`Editar a ${u.name}`} name={u.name}>
+                  <label className="block"><span className="label">Nombre</span><input name="name" defaultValue={u.name} className="field" required /></label>
+                  <label className="block"><span className="label">Correo para ingresar</span><input name="email" type="email" defaultValue={u.email} className="field" required autoComplete="off" /></label>
+                  {u.id !== me.id && (
+                    <label className="block"><span className="label">Rol</span>
+                      <select name="role" defaultValue={u.role} className="field">{Object.entries(labels.role).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                    </label>
+                  )}
+                  <label className="block"><span className="label">Contraseña nueva (opcional)</span><input name="password" type="password" className="field" placeholder="Déjela vacía para no cambiarla" autoComplete="new-password" /></label>
+                  <p className="text-xs leading-relaxed text-mist">Mínimo 12 caracteres, con mayúscula, minúscula y número. Al cambiarla se cierran las sesiones que estén abiertas.</p>
+                </FormDialog>
+                {u.id !== me.id && <DeleteButton action={deleteUserAction} id={u.id} name={u.name} detail="Ya no podrá ingresar al CRM. Lo que registró se conserva. No se puede deshacer." />}
               </li>
             ))}
           </ul>
           <UserForm />
-        </Section>
+        </Section>}
 
-        <Section title="Llaves de API">
+        {tab === "api" && <Section title="Llaves de API">
           <p className="mb-4 text-sm text-mist">
             Permiten a otros sistemas leer o publicar información. <Link href="/desarrolladores" target="_blank" className="text-gold">Ver documentación ↗</Link>
           </p>
@@ -68,12 +113,19 @@ export default async function Config() {
                     <button className="btn btn-danger btn-sm">Revocar</button>
                   </form>
                 )}
+                {!k.revokedAt && (
+                  <FormDialog action={updateApiKeyAction} id={k.id} title="Editar llave" name={k.name}>
+                    <label className="block"><span className="label">Nombre</span><input name="name" defaultValue={k.name} className="field" required /></label>
+                    <ScopeFields value={k.scopes} />
+                  </FormDialog>
+                )}
+                <DeleteButton action={deleteApiKeyAction} id={k.id} name={`la llave ${k.name}`} detail="El sistema que la use deja de conectarse de inmediato. No se puede deshacer." />
               </li>
             ))}
           </ul>
-        </Section>
+        </Section>}
 
-        <Section title="Auditoría (últimos 60 eventos)">
+        {tab === "auditoria" && <Section title="Auditoría (últimos 60 eventos)">
           <div className="overflow-x-auto">
             <table className="table">
               <thead><tr><th>Fecha</th><th>Actor</th><th>Acción</th><th>Entidad</th></tr></thead>
@@ -89,8 +141,7 @@ export default async function Config() {
               </tbody>
             </table>
           </div>
-        </Section>
+        </Section>}
       </div>
-    </>
   );
 }

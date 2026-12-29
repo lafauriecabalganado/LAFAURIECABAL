@@ -241,6 +241,14 @@ export const inquiryInput = z.object({
   website: z.string().max(0).optional().or(z.literal("")),
 });
 
+/** Consulta que anota el equipo: alguien que llamó, escribió o visitó la finca. */
+export const manualInquiryInput = inquiryInput.omit({ animalId: true, website: true, email: true, dataConsent: true }).extend({
+  email: email.nullable().or(z.literal("").transform(() => null)),
+  message: text(2000).min(2, "Escriba qué necesita"),
+  status: z.enum(["nueva", "en_gestion", "descartada"]).catch("nueva"),
+  dataConsent: bool.default(false),
+}).refine((d) => d.email || d.phone, { path: ["phone"], error: "Escriba un teléfono o un correo" });
+
 /** Donadora que ofrece otra finca desde /donadoras/ofrecer. */
 export const donorInput = inquiryInput.omit({ animalId: true, service: true, message: true }).extend({
   phone: phone.refine((v) => (v ?? "").replace(/\D/g, "").length >= 7, "Escriba un celular para contactarle"),

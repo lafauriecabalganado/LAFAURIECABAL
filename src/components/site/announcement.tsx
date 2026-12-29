@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import type { SiteContent } from "@/lib/site-content";
 
-/** Cápsula flotante con el aviso publicado desde CRM → Sitio web. Se puede cerrar por sesión. */
+/** Cápsula flotante con el aviso publicado desde CRM → Configuración → Sitio web. Se puede cerrar por sesión. */
 export function Announcement({ a }: { a: SiteContent["announcement"] }) {
   const id = `lfc_ann_${a.text.length}_${a.text.slice(0, 12)}`;
   const [show, setShow] = useState(false);

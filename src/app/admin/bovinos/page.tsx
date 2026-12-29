@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { Plus, Search } from "lucide-react";
+import { deleteAnimalAction } from "@/app/admin/actions";
+import { RowActions } from "@/components/admin/crud";
+import { Pager } from "@/components/admin/pager";
 import { Badge, Empty, PageHeader } from "@/components/admin/ui";
 import { formatCop, labels } from "@/lib/format";
 import { listAnimals, listBreeds } from "@/server/services";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Bovinos" };
+const deleteNote = "Si tiene ventas no se borra: se oculta de la página y conserva su historial. Si no tiene, se borra definitivamente.";
 
 export default async function Bovinos({ searchParams }: PageProps<"/admin/bovinos">) {
   const user = await requireUser();
@@ -17,12 +21,14 @@ export default async function Bovinos({ searchParams }: PageProps<"/admin/bovino
     listAnimals({ q: s("q"), breed: s("raza"), status, page: Number(s("pagina")) || 1, limit: 50 }),
   ]);
 
+  const canEdit = hasRole(user, "vendedor");
+  const isAdmin = hasRole(user, "admin");
   return (
     <>
       <PageHeader
         title="Bovinos y genética"
         subtitle={`${r.total} registros`}
-        action={hasRole(user, "vendedor") && <Link href="/admin/bovinos/nuevo" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nuevo</Link>}
+        action={canEdit && <Link href="/admin/bovinos/nuevo" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nuevo</Link>}
       />
       {s("guardado") && <p className="mb-4 rounded-xl bg-ok/10 px-4 py-3 text-sm text-ok">Guardado correctamente.</p>}
       <form className="mb-5 grid grid-cols-2 gap-2 md:grid-cols-[1fr_200px_180px_auto]">
@@ -48,8 +54,8 @@ export default async function Bovinos({ searchParams }: PageProps<"/admin/bovino
           {/* Móvil: tarjetas */}
           <ul className="space-y-2 md:hidden">
             {r.items.map((a) => (
-              <li key={a.id}>
-                <Link href={`/admin/bovinos/${a.id}`} className="card flex items-center gap-3 p-4 active:scale-[0.99]">
+              <li key={a.id} className="card p-4">
+                <Link href={canEdit ? `/admin/bovinos/${a.id}` : `/catalogo/${a.slug}`} className="flex items-center gap-3">
                   <span className="h-12 w-1.5 rounded-full" style={{ background: a.breed.accent }} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{a.name}</span>
@@ -60,6 +66,7 @@ export default async function Bovinos({ searchParams }: PageProps<"/admin/bovino
                     <Badge value={a.status} label={labels.status[a.status]} />
                   </span>
                 </Link>
+                <RowActions className="mt-4" name={a.name} view={`/catalogo/${a.slug}`} external edit={canEdit ? `/admin/bovinos/${a.id}` : undefined} remove={isAdmin ? { action: deleteAnimalAction, id: a.id, detail: deleteNote } : undefined} />
               </li>
             ))}
           </ul>
@@ -67,23 +74,25 @@ export default async function Bovinos({ searchParams }: PageProps<"/admin/bovino
           <div className="card hidden overflow-x-auto md:block">
             <table className="table">
               <thead>
-                <tr><th>Nombre</th><th>Raza</th><th>Tipo</th><th>Registro</th><th>Precio</th><th>Estado</th><th>Web</th></tr>
+                <tr><th>Nombre</th><th>Raza</th><th>Tipo</th><th>Registro</th><th>Precio</th><th>Estado</th><th>Web</th><th><span className="sr-only">Acciones</span></th></tr>
               </thead>
               <tbody>
                 {r.items.map((a) => (
                   <tr key={a.id}>
-                    <td><Link href={`/admin/bovinos/${a.id}`} className="font-medium hover:text-gold">{a.name}</Link></td>
+                    <td><Link href={canEdit ? `/admin/bovinos/${a.id}` : `/catalogo/${a.slug}`} className="font-medium hover:text-gold">{a.name}</Link></td>
                     <td className="text-mist">{a.breed.name}</td>
                     <td className="text-mist">{labels.productType[a.productType]}{a.units != null ? ` · ${a.units} u.` : ""}</td>
                     <td className="font-mono text-xs text-mist">{a.registration ?? "—"}</td>
                     <td className="tabular-nums">{formatCop(a.priceCop)}</td>
                     <td><Badge value={a.status} label={labels.status[a.status]} /></td>
                     <td className="text-xs">{a.published ? <span className="text-ok">●</span> : <span className="text-dim">○</span>}</td>
+                    <td><RowActions compact className="!flex-nowrap justify-end" name={a.name} view={`/catalogo/${a.slug}`} external edit={canEdit ? `/admin/bovinos/${a.id}` : undefined} remove={isAdmin ? { action: deleteAnimalAction, id: a.id, detail: deleteNote } : undefined} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          <Pager path="/admin/bovinos" params={{ q: s("q"), raza: s("raza"), estado: status }} page={r.page} limit={50} total={r.total} />
         </>
       )}
     </>

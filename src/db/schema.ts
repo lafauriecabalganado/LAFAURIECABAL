@@ -439,7 +439,8 @@ export const inquiryStatusEnum = pgEnum("inquiry_status", [
 export const inquiries = pgTable("inquiries", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
-  email: text("email").notNull(),
+  /** Vacío solo en las anotadas a mano (alguien que llamó y no dio correo). */
+  email: text("email"),
   phone: text("phone"),
   city: text("city"),
   message: text("message").notNull(),

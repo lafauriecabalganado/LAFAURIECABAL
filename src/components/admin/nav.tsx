@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import clsx from "clsx";
 import {
-  Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Globe, Plus, ScanLine, Handshake, Wallet,
+  Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Plus, ScanLine, Handshake, Wallet,
 } from "lucide-react";
 import { PublishSheet, canPublish } from "./publish-sheet";
 import { useState } from "react";
@@ -21,7 +21,6 @@ const items = [
   { href: "/admin/consultas", label: "Consultas web", icon: Inbox, min: "lector" },
   { href: "/admin/razas", label: "Razas", icon: Dna, min: "lector" },
   { href: "/admin/dispositivos", label: "Dispositivos", icon: ScanLine, min: "lector" },
-  { href: "/admin/sitio", label: "Sitio web", icon: Globe, min: "admin" },
   { href: "/admin/configuracion", label: "Configuración", icon: Settings, min: "admin" },
 ] as const;
 

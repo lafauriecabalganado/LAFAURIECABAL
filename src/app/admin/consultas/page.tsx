@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Beef, Mail, Phone, UserPlus } from "lucide-react";
+import { Beef, Mail, Phone, Plus, UserPlus } from "lucide-react";
 import { Badge, Empty, PageHeader } from "@/components/admin/ui";
 import { Submit } from "@/components/admin/submit";
-import { convertInquiryAction, setInquiryStatusAction } from "@/app/admin/actions";
+import { RowActions } from "@/components/admin/crud";
+import { convertInquiryAction, deleteInquiryAction, setInquiryStatusAction } from "@/app/admin/actions";
 import { formatDate, formatDateTime, labels } from "@/lib/format";
 import { donorPurposes, goals, inquiryKinds, serviceOptions } from "@/lib/offer";
 import { listInquiries } from "@/server/services";
@@ -23,7 +24,7 @@ export default async function Consultas({ searchParams }: PageProps<"/admin/cons
   const canEdit = hasRole(user, "vendedor");
   return (
     <>
-      <PageHeader title="Consultas web" subtitle="Solicitudes recibidas desde el sitio y la app." />
+      <PageHeader title="Consultas web" subtitle="Lo que llega desde la página y lo que usted anote." action={canEdit && <Link href="/admin/consultas/nueva" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nueva consulta</Link>} />
       <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
         {[undefined, "nueva", "en_gestion", "convertida", "descartada"].map((s) => (
           <Link key={s ?? "all"} href={href({ estado: s })} className={`chip !px-4 !py-2 ${status === s ? "!bg-gold !text-ink" : ""}`}>
@@ -71,7 +72,7 @@ export default async function Consultas({ searchParams }: PageProps<"/admin/cons
               )}
               <p className="mt-3 flex-1 text-sm whitespace-pre-line text-mist">{q.message}</p>
               <div className="mt-4 flex flex-wrap gap-2 text-xs">
-                <a href={`mailto:${q.email}`} className="chip"><Mail className="h-3 w-3" /> {q.email}</a>
+                {q.email && <a href={`mailto:${q.email}`} className="chip"><Mail className="h-3 w-3" /> {q.email}</a>}
                 {q.phone && <a href={`tel:${q.phone}`} className="chip"><Phone className="h-3 w-3" /> {q.phone}</a>}
               </div>
               {canEdit && q.status !== "convertida" && (
@@ -97,6 +98,12 @@ export default async function Consultas({ searchParams }: PageProps<"/admin/cons
                 </div>
               )}
               {q.clientId && <Link href={`/admin/clientes/${q.clientId}`} className="mt-3 text-xs text-gold">Ver cliente →</Link>}
+              <RowActions
+                className="mt-4 border-t border-line pt-4"
+                name={`la consulta de ${q.name}`}
+                edit={canEdit ? `/admin/consultas/${q.id}` : undefined}
+                remove={hasRole(user, "admin") ? { action: deleteInquiryAction, id: q.id, detail: "Se borra la consulta. Si ya la pasó a cliente, el cliente se conserva." } : undefined}
+              />
             </article>
           ))}
         </div>

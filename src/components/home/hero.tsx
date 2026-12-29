@@ -5,8 +5,9 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import Image from "next/image";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Smartphone } from "lucide-react";
 import { sitePhotos } from "@/lib/site-photos";
+import { useDepth } from "@/components/motion/use-depth";
 import { DnaHelix } from "@/components/motion/dna-helix";
 import type { SiteContent } from "@/lib/site-content";
 
@@ -14,6 +15,8 @@ gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 export function Hero({ content }: { content: SiteContent["hero"] }) {
   const root = useRef<HTMLElement>(null);
+  const back = useRef<HTMLDivElement>(null);
+  const { canAsk, ask } = useDepth(root, back);
 
   useGSAP(
     () => {
@@ -47,7 +50,13 @@ export function Hero({ content }: { content: SiteContent["hero"] }) {
   return (
     <section ref={root} className="relative h-[100svh] min-h-[640px] overflow-hidden">
       <div className="h-canvas absolute inset-0">
-        <Image src={sitePhotos.hero.src} alt={sitePhotos.hero.alt} fill priority sizes="100vw" className="object-cover object-[24%_center] opacity-80" />
+        {/* La misma foto en dos capas: el fondo se mueve y el ganado, con el suelo que pisa, queda quieto. */}
+        <div className="absolute inset-0 overflow-hidden opacity-80">
+          <div ref={back} className="absolute inset-0 will-change-transform">
+            <Image src="/images/finca/camino-fondo.jpg" alt="" fill priority sizes="120vw" className="scale-[1.2] md:scale-[1.12] object-cover object-[24%_center]" />
+          </div>
+          <Image src="/images/finca/camino-ganado.webp" alt={sitePhotos.hero.alt} fill priority sizes="100vw" className="object-cover object-[24%_center]" />
+        </div>
         <div className="absolute inset-0 bg-gradient-to-r from-ink/95 via-ink/55 to-ink/5" />
         <DnaHelix className="absolute inset-0 h-full w-full opacity-60 mix-blend-screen" />
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_30%_60%,rgba(7,7,7,0.9),transparent)]" />
@@ -71,6 +80,12 @@ export function Hero({ content }: { content: SiteContent["hero"] }) {
           <Link href="/razas" className="btn btn-ghost">Conocer las razas</Link>
         </div>
       </div>
+
+      {canAsk && (
+        <button type="button" onClick={ask} className="glass absolute top-[calc(var(--safe-top)+5.25rem)] right-5 z-20 inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-xs text-ivory">
+          <Smartphone className="h-4 w-4 text-gold" strokeWidth={1.7} /> Mover con el celular
+        </button>
+      )}
 
       <div className="pointer-events-none absolute bottom-8 left-1/2 z-10 hidden -translate-x-1/2 flex-col items-center gap-2 text-[0.65rem] tracking-[0.3em] text-dim uppercase md:flex">
         Desliza

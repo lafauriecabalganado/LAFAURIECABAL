@@ -1,20 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Mail, MessageCircle, Pencil, Phone, Receipt, ShieldCheck, ShieldAlert, Trash2 } from "lucide-react";
+import { Mail, MessageCircle, Pencil, Phone, Receipt, ShieldCheck, ShieldAlert } from "lucide-react";
 import { Badge, PageHeader, Section } from "@/components/admin/ui";
-import { InteractionForm } from "@/components/admin/interaction-form";
-import { Submit } from "@/components/admin/submit";
-import { deleteClientAction } from "@/app/admin/actions";
+import { InteractionFields, InteractionForm } from "@/components/admin/interaction-form";
+import { DeleteButton, FormDialog } from "@/components/admin/crud";
+import { deleteClientAction, deleteInteractionAction, updateInteractionAction } from "@/app/admin/actions";
 import { formatCop, formatDate, formatDateTime, labels } from "@/lib/format";
 import { getClient } from "@/server/services";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Cliente" };
 
-export default async function ClientDetail({ params, searchParams }: PageProps<"/admin/clientes/[id]">) {
+export default async function ClientDetail({ params }: PageProps<"/admin/clientes/[id]">) {
   const user = await requireUser();
   const { id } = await params;
-  const error = (await searchParams).error;
   const c = /^[0-9a-f-]{36}$/.test(id) ? await getClient(id) : null;
   if (!c) notFound();
   const paid = c.sales.filter((s) => s.status === "pagada" || s.status === "entregada");
@@ -28,14 +27,14 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
         subtitle={[c.farmName, c.city, c.department].filter(Boolean).join(" · ")}
         action={
           hasRole(user, "vendedor") && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Link href={`/admin/ventas/nueva?cliente=${c.id}`} className="btn btn-gold btn-sm"><Receipt className="h-4 w-4" /> Venta</Link>
               <Link href={`/admin/clientes/${c.id}/editar`} className="btn btn-ghost btn-sm"><Pencil className="h-4 w-4" /> Editar</Link>
+              {hasRole(user, "admin") && <DeleteButton action={deleteClientAction} id={c.id} name={c.fullName} back="/admin/clientes" detail="Se borran sus datos y todo su seguimiento. No se puede deshacer. Si tiene ventas no se puede borrar: márquelo como inactivo." />}
             </div>
           )
         }
       />
-      {typeof error === "string" && <p className="mb-4 rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
 
       {/* Acciones rápidas tipo app */}
       <div className="mb-4 grid grid-cols-3 gap-2 md:hidden">
@@ -81,7 +80,7 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
                 {c.sales.map((s) => (
                   <li key={s.id} className="flex items-center justify-between gap-3 py-3 text-sm">
                     <span className="min-w-0">
-                      <span className="block truncate">{s.animal.name}{s.quantity > 1 ? ` × ${s.quantity}` : ""}</span>
+                      {hasRole(user, "vendedor") ? <Link href={`/admin/ventas/${s.id}`} className="block truncate hover:text-gold">{s.animal.name}{s.quantity > 1 ? ` × ${s.quantity}` : ""}</Link> : <span className="block truncate">{s.animal.name}{s.quantity > 1 ? ` × ${s.quantity}` : ""}</span>}
                       <span className="text-xs text-dim">{formatDate(s.saleDate)}</span>
                     </span>
                     <span className="text-right">
@@ -109,6 +108,10 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
                 </div>
                 <p className="mt-1.5 text-sm whitespace-pre-line">{i.summary}</p>
                 {i.nextFollowUp && <p className="mt-1 text-xs text-gold">Próximo seguimiento: {formatDate(i.nextFollowUp)}</p>}
+                <div className="mt-1 -ml-2 flex">
+                  {hasRole(user, "vendedor") && <FormDialog compact action={updateInteractionAction} id={i.id} title="Corregir seguimiento" name="seguimiento"><InteractionFields value={i} /></FormDialog>}
+                  {hasRole(user, "admin") && <DeleteButton compact action={deleteInteractionAction} id={i.id} name="este seguimiento" />}
+                </div>
               </li>
             ))}
             {!c.interactions.length && <li className="text-sm text-mist">Sin interacciones registradas.</li>}
@@ -116,14 +119,6 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
         </Section>
       </div>
 
-      {hasRole(user, "admin") && (
-        <form action={deleteClientAction} className="mt-8 flex justify-end">
-          <input type="hidden" name="id" value={c.id} />
-          <Submit className="btn-danger btn-sm" confirm="¿Eliminar definitivamente este cliente y su historial? Esta acción no se puede deshacer.">
-            <Trash2 className="h-4 w-4" /> Eliminar cliente
-          </Submit>
-        </form>
-      )}
     </>
   );
 }

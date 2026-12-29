@@ -312,7 +312,7 @@ export function tasks(b: Business, x: { inquiries: { n: number; days: number }; 
   const p = pipeline(b);
   const r = receivables(b);
   const add = (weight: number, id: string, title: string, why: string, href: string, cta: string) => out.push({ id, title, why, href, cta, weight });
-  if (x.sampleContact && x.admin) add(100, "contacto", "Ponga su WhatsApp real en la página", "Hoy aparece un número de ejemplo: quien le escriba por ahí no le llega.", "/admin/sitio", "Cambiar número");
+  if (x.sampleContact && x.admin) add(100, "contacto", "Ponga su WhatsApp real en la página", "Hoy aparece un número de ejemplo: quien le escriba por ahí no le llega.", "/admin/configuracion?ver=sitio", "Cambiar número");
   if (x.inquiries.n) add(90, "consultas", `Responda ${plural(x.inquiries.n, "consulta nueva", "consultas nuevas")}`, x.inquiries.days ? `La más antigua espera hace ${plural(x.inquiries.days, "día", "días")}.` : "Llegaron hoy.", "/admin/consultas", "Ver consultas");
   if (c.followUps.length) add(80, "seguimientos", `Llame a ${names(c.followUps.map((f) => f.name))}`, `${plural(c.followUps.length, "seguimiento programado", "seguimientos programados")} para hoy o antes.`, c.followUps.length === 1 ? `/admin/clientes/${c.followUps[0].id}` : "/admin/clientes", "Ver clientes");
   if (r.overdue.length) add(75, "cartera", `Cobre ${x.money(st.sum(r.overdue.map(total)))}`, `${plural(r.overdue.length, "reserva lleva", "reservas llevan")} más de 30 días sin pago: ${names(r.overdue.map((s) => s.client))}.`, "/admin/ventas?estado=reservada", "Ver reservas");

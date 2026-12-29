@@ -53,7 +53,7 @@ export default async function Home() {
       {/* Cifras */}
       <section className="mx-auto mt-20 max-w-7xl px-5 md:mt-28 md:px-8">
         <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[2rem] border border-line bg-line md:grid-cols-4">
-          {/* Editables en CRM → Sitio web. */}
+          {/* Editables en CRM → Configuración → Sitio web. */}
           {content.stats.map((s) => ({ n: statValue(s), s: s.suffix, label: s.label })).map((k) => (
             <div key={k.label} className="bg-ink p-6 md:p-10" data-reveal>
               <p className="font-display text-gold-gradient text-5xl md:text-7xl">

@@ -12,7 +12,7 @@ const options: { href: string; title: string; text: string; icon: LucideIcon; mi
   { href: "/admin/bovinos/nuevo?tipo=pajilla", title: "Pajilla", text: "Semen de toro probado", icon: FlaskRound, min: "vendedor", tint: "from-[#e6ead7] via-[#a7b37a] to-[#56603a]" },
   { href: "/admin/bovinos/nuevo?tipo=prenez", title: "Preñez", text: "Receptora confirmada", icon: Baby, min: "vendedor", tint: "from-[#f0dccd] via-[#c79b84] to-[#7d5242]" },
   { href: "/admin/razas/nueva", title: "Raza", text: "Nueva raza con foto", icon: Dna, min: "admin", tint: "from-[#ece4d4] via-[#b9a98a] to-[#6b5d45]" },
-  { href: "/admin/sitio", title: "Aviso y portada", text: "Textos, cifras, contacto", icon: Megaphone, min: "admin", tint: "from-[#f6e6bb] via-[#d8b06a] to-[#a07228]" },
+  { href: "/admin/configuracion?ver=sitio", title: "Aviso y portada", text: "Textos, cifras, contacto", icon: Megaphone, min: "admin", tint: "from-[#f6e6bb] via-[#d8b06a] to-[#a07228]" },
 ];
 
 export const canPublish = (role: Role) => rank[role] >= rank.vendedor;

@@ -5,6 +5,19 @@ import { createApiKeyAction, type FormState } from "@/app/admin/actions";
 import { Submit } from "./submit";
 import { API_SCOPES } from "@/lib/validation";
 
+export function ScopeFields({ value }: { value?: string[] }) {
+  return (
+    <fieldset className="flex flex-wrap gap-2">
+      <legend className="label">Permisos (mínimo privilegio)</legend>
+      {API_SCOPES.map((s) => (
+        <label key={s} className="chip cursor-pointer !px-3 !py-2 has-checked:!border-gold/50 has-checked:!text-gold">
+          <input type="checkbox" name="scopes" value={s} className="accent-[#c8a15a]" defaultChecked={value ? value.includes(s) : s.endsWith(":read") && s !== "clients:read"} /> <span className="font-mono">{s}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export function ApiKeyForm() {
   const [state, action] = useActionState<FormState, FormData>(createApiKeyAction, {});
   const [copied, setCopied] = useState(false);
@@ -33,14 +46,7 @@ export function ApiKeyForm() {
           <option value="">Sin vencimiento</option>
         </select>
       </div>
-      <fieldset className="flex flex-wrap gap-2">
-        <legend className="label">Permisos (mínimo privilegio)</legend>
-        {API_SCOPES.map((s) => (
-          <label key={s} className="chip cursor-pointer !px-3 !py-2 has-checked:!border-gold/50 has-checked:!text-gold">
-            <input type="checkbox" name="scopes" value={s} className="accent-[#c8a15a]" defaultChecked={s.endsWith(":read") && s !== "clients:read"} /> <span className="font-mono">{s}</span>
-          </label>
-        ))}
-      </fieldset>
+      <ScopeFields />
       {state.error && <p className="text-sm text-bad">{state.fields?.scopes ?? state.error}</p>}
       <Submit className="btn-gold btn-sm">Generar llave</Submit>
     </form>

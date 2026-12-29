@@ -33,6 +33,12 @@ export async function saveAgent(data: AgentInput, userId: string | null, id?: st
   return row;
 }
 
+export async function deleteAgent(id: string) {
+  const [{ n }] = await db.select({ n: count() }).from(t.commissions).where(eq(t.commissions.agentId, id));
+  if (n > 0) throw new Error("Tiene comisiones en su historial, así que no se puede borrar. Edítelo y quítele «Activo»: su link deja de contar visitas y ventas.");
+  await db.delete(t.agents).where(eq(t.agents.id, id));
+}
+
 export const findActiveAgentByCode = (code: string) =>
   db.query.agents.findFirst({ where: and(eq(t.agents.code, code.toLowerCase()), eq(t.agents.active, true)) });
 

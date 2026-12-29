@@ -4,12 +4,13 @@
  * (3) ejecuta vía la capa de servicios, (4) registra auditoría, (5) revalida vistas.
  */
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { hashPassword } from "better-auth/crypto";
 import { db, t } from "@/db";
+import { getAuth } from "@/lib/auth";
 import { clientIp, hashIp } from "@/lib/crypto";
 import {
   agentInput,
@@ -23,6 +24,7 @@ import {
   expenseInput,
   formToObject,
   interactionInput,
+  manualInquiryInput,
   saleInput,
   zodErrors,
 } from "@/lib/validation";
@@ -46,12 +48,33 @@ async function ipHash() {
 function fail(e: unknown): FormState {
   if (e instanceof AuthError) return { error: e.message };
   if (e instanceof Error && /unique|duplicate/i.test(e.message)) return { error: "Ya existe un registro con ese identificador (registro / documento)." };
-  if (e instanceof Error && e.message.length < 200 && !/sql|postgres|relation/i.test(e.message)) return { error: e.message };
+  if (e instanceof Error && e.message.length < 200 && !/sql|postgres|relation|failed query/i.test(e.message)) return { error: e.message };
   console.error("[admin]", e);
   return { error: "No se pudo completar la operación." };
 }
 
 const uuid = z.string().uuid();
+const editIdOf = (fd: FormData) => {
+  const v = fd.get("id");
+  return typeof v === "string" && v ? uuid.parse(v) : undefined;
+};
+
+/** Borra un registro: permiso, auditoría y regreso. `run` puede devolver un aviso para mostrar en vez de cerrar. */
+async function remove(min: Role, fd: FormData, type: string, run: (id: string, userId: string) => Promise<string | void>, ids: z.ZodType<string> = uuid): Promise<FormState> {
+  try {
+    const user = await assertRole(min);
+    const id = ids.parse(fd.get("id"));
+    const notice = await run(id, user.id);
+    await audit({ type: "user", id: user.id }, notice ? `${type}.archive` : `${type}.delete`, { type, id }, {}, await ipHash());
+    revalidatePath("/", "layout");
+    if (notice) return { ok: true, data: { notice } };
+  } catch (e) {
+    return fail(e);
+  }
+  const back = fd.get("volver");
+  if (typeof back === "string" && /^\/admin(\/[a-z0-9-]+)+$/.test(back)) redirect(back);
+  return { ok: true };
+}
 
 /* ─────────────── Bovinos ─────────────── */
 
@@ -74,16 +97,13 @@ export async function saveAnimalAction(_: FormState, fd: FormData): Promise<Form
   redirect(`/admin/bovinos?guardado=${id}`);
 }
 
-export async function deleteAnimalAction(fd: FormData) {
-  const user = await assertRole("admin");
-  const id = uuid.parse(fd.get("id"));
-  const r = await svc.deleteAnimal(id);
-  await audit({ type: "user", id: user.id }, r.archived ? "animal.archive" : "animal.delete", { type: "animal", id }, {}, await ipHash());
-  revalidatePath("/admin/bovinos");
-  redirect("/admin/bovinos");
+export async function deleteAnimalAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "animal", async (id) => {
+    const r = await svc.deleteAnimal(id);
+    if (r.archived) return "Tiene ventas registradas, así que no se borró: quedó como «No disponible» y ya no aparece en la página. Así no se pierde el historial.";
+  });
 }
 
-/** Sube una foto validando tipo real (bytes mágicos) y tamaño. Devuelve la URL pública. */
 /* ─────────────── Razas ─────────────── */
 
 export async function saveBreedAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -103,17 +123,8 @@ export async function saveBreedAction(_: FormState, fd: FormData): Promise<FormS
   redirect("/admin/razas");
 }
 
-export async function deleteBreedAction(fd: FormData) {
-  const user = await assertRole("admin");
-  const id = uuid.parse(fd.get("id"));
-  try {
-    await svc.deleteBreed(id);
-  } catch (e) {
-    redirect(`/admin/razas?error=${encodeURIComponent(e instanceof Error ? e.message : "Error")}`);
-  }
-  await audit({ type: "user", id: user.id }, "breed.delete", { type: "breed", id }, {}, await ipHash());
-  revalidatePath("/admin/razas");
-  redirect("/admin/razas");
+export async function deleteBreedAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "breed", (id) => svc.deleteBreed(id));
 }
 
 /* ─────────────── Clientes ─────────────── */
@@ -136,17 +147,8 @@ export async function saveClientAction(_: FormState, fd: FormData): Promise<Form
   redirect(`/admin/clientes/${id}`);
 }
 
-export async function deleteClientAction(fd: FormData) {
-  const user = await assertRole("admin");
-  const id = uuid.parse(fd.get("id"));
-  try {
-    await svc.deleteClient(id);
-  } catch (e) {
-    redirect(`/admin/clientes/${id}?error=${encodeURIComponent(e instanceof Error ? e.message : "Error")}`);
-  }
-  await audit({ type: "user", id: user.id }, "client.delete", { type: "client", id }, {}, await ipHash());
-  revalidatePath("/admin/clientes");
-  redirect("/admin/clientes");
+export async function deleteClientAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "client", (id) => svc.deleteClient(id));
 }
 
 export async function addInteractionAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -163,22 +165,44 @@ export async function addInteractionAction(_: FormState, fd: FormData): Promise<
   }
 }
 
+export async function updateInteractionAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const id = uuid.parse(fd.get("id"));
+    const parsed = interactionInput.omit({ clientId: true }).safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    const row = await svc.updateInteraction(id, parsed.data);
+    await audit({ type: "user", id: user.id }, "interaction.update", { type: "client", id: row.clientId }, { type: row.type });
+    revalidatePath(`/admin/clientes/${row.clientId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteInteractionAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "interaction", async (id) => void (await svc.deleteInteraction(id)));
+}
+
 /* ─────────────── Ventas ─────────────── */
 
 export async function saveSaleAction(_: FormState, fd: FormData): Promise<FormState> {
   try {
     const user = await assertRole("vendedor");
+    const editId = editIdOf(fd);
     const parsed = saleInput.safeParse(formToObject(fd));
     if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
-    const row = await svc.saveSale(parsed.data, user.id);
-    await audit({ type: "user", id: user.id }, "sale.create", { type: "sale", id: row.id }, { status: row.status, priceCop: row.priceCop }, await ipHash());
-    revalidatePath("/admin/ventas");
-    revalidatePath("/admin");
-    revalidatePath("/admin/comisionistas", "layout");
+    const row = await svc.saveSale(parsed.data, user.id, editId);
+    await audit({ type: "user", id: user.id }, editId ? "sale.update" : "sale.create", { type: "sale", id: row.id }, { status: row.status, priceCop: row.priceCop }, await ipHash());
+    revalidatePath("/", "layout");
   } catch (e) {
     return fail(e);
   }
   redirect("/admin/ventas");
+}
+
+export async function deleteSaleAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "sale", async (id) => void (await svc.deleteSale(id)));
 }
 
 export async function updateSaleStatusAction(fd: FormData) {
@@ -187,11 +211,11 @@ export async function updateSaleStatusAction(fd: FormData) {
   const status = z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]).parse(fd.get("status"));
   const sale = await db.query.sales.findFirst({ where: eq(t.sales.id, id) });
   if (!sale) return;
-  await svc.saveSale(
-    { ...sale, status, paymentMethod: sale.paymentMethod, notes: sale.notes, saleDate: sale.saleDate },
-    user.id,
-    id,
-  );
+  try {
+    await svc.saveSale({ ...sale, status }, user.id, id);
+  } catch (e) {
+    redirect(`/admin/ventas?error=${encodeURIComponent(fail(e).error!)}`);
+  }
   await audit({ type: "user", id: user.id }, "sale.status", { type: "sale", id }, { from: sale.status, to: status });
   revalidatePath("/admin/ventas");
   revalidatePath("/admin/comisionistas", "layout");
@@ -260,6 +284,10 @@ export async function saveAgentAction(_: FormState, fd: FormData): Promise<FormS
   redirect(`/admin/comisionistas/${id}`);
 }
 
+export async function deleteAgentAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "agent", (id) => agents.deleteAgent(id));
+}
+
 export type PortalState = { url?: string; error?: string };
 
 /** Genera el link privado del panel del comisionista. El token solo se muestra esta vez. */
@@ -322,6 +350,25 @@ export async function setInquiryStatusAction(fd: FormData) {
   revalidatePath("/admin/consultas");
 }
 
+export async function saveInquiryAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const editId = editIdOf(fd);
+    const parsed = manualInquiryInput.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const row = await svc.saveInquiry(parsed.data, editId);
+    await audit({ type: "user", id: user.id }, editId ? "inquiry.update" : "inquiry.create", { type: "inquiry", id: row.id }, {}, await ipHash());
+    revalidatePath("/admin", "layout");
+  } catch (e) {
+    return fail(e);
+  }
+  redirect("/admin/consultas");
+}
+
+export async function deleteInquiryAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "inquiry", async (id) => void (await svc.deleteInquiry(id)));
+}
+
 /* ─────────────── Llaves de API ─────────────── */
 
 export async function createApiKeyAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -350,6 +397,26 @@ export async function revokeApiKeyAction(fd: FormData) {
   await db.update(t.apiKeys).set({ revokedAt: new Date() }).where(eq(t.apiKeys.id, id));
   await audit({ type: "user", id: user.id }, "api_key.revoke", { type: "api_key", id }, {}, await ipHash());
   revalidatePath("/admin/configuracion");
+}
+
+/** Cambia el nombre y los permisos. La llave sigue siendo la misma. */
+export async function updateApiKeyAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const id = uuid.parse(fd.get("id"));
+    const parsed = apiKeyInput.omit({ expiresInDays: true }).safeParse({ scopes: [], ...formToObject(fd) });
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    await db.update(t.apiKeys).set(parsed.data).where(eq(t.apiKeys.id, id));
+    await audit({ type: "user", id: user.id }, "api_key.update", { type: "api_key", id }, { scopes: parsed.data.scopes }, await ipHash());
+    revalidatePath("/admin/configuracion");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteApiKeyAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "api_key", async (id) => void (await db.delete(t.apiKeys).where(eq(t.apiKeys.id, id))));
 }
 
 /* ─────────────── Usuarios del equipo ─────────────── */
@@ -385,6 +452,43 @@ export async function createUserAction(_: FormState, fd: FormData): Promise<Form
   } catch (e) {
     return fail(e);
   }
+}
+
+export async function updateUserAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const admin = await assertRole("admin");
+    const id = z.string().min(1).parse(fd.get("id"));
+    const raw = formToObject(fd);
+    const parsed = userInput.partial({ password: true, role: true }).safeParse({ ...raw, password: raw.password || undefined });
+    if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
+    const { password, role, ...rest } = parsed.data;
+    const same = await db.query.user.findFirst({ where: eq(t.user.email, rest.email), columns: { id: true } });
+    if (same && same.id !== id) return { error: "Ya existe un usuario con ese correo." };
+    const self = id === admin.id; // nadie se cambia el rol a sí mismo: siempre queda un administrador
+    const current = self ? (await getAuth().api.getSession({ headers: await headers() }))?.session.token : undefined;
+    await db.transaction(async (tx) => {
+      const [row] = await tx.update(t.user).set({ ...rest, ...(role && !self ? { role } : {}), updatedAt: new Date() }).where(eq(t.user.id, id)).returning({ id: t.user.id });
+      if (!row) throw new Error("Ese usuario ya no existe.");
+      if (!password) return;
+      const hash = await hashPassword(password);
+      const changed = await tx.update(t.account).set({ password: hash, updatedAt: new Date() }).where(and(eq(t.account.userId, id), eq(t.account.providerId, "credential"))).returning({ id: t.account.id });
+      if (!changed.length) await tx.insert(t.account).values({ id: randomUUID(), accountId: id, providerId: "credential", userId: id, password: hash });
+      // Con clave nueva se cierran las sesiones abiertas, menos la de quien la está cambiando.
+      await tx.delete(t.session).where(and(eq(t.session.userId, id), current ? ne(t.session.token, current) : undefined));
+    });
+    await audit({ type: "user", id: admin.id }, "user.update", { type: "user", id }, { role: self ? undefined : role, password: Boolean(password) }, await ipHash());
+    revalidatePath("/admin/configuracion");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteUserAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "user", async (id, me) => {
+    if (id === me) throw new Error("No puede borrar su propio usuario.");
+    await db.delete(t.user).where(eq(t.user.id, id));
+  }, z.string().min(1).max(64));
 }
 
 export async function setUserStatusAction(fd: FormData) {
@@ -483,15 +587,25 @@ export async function saveDeviceAction(input: unknown): Promise<{ ok: boolean; i
   }
 }
 
-export async function deleteDeviceAction(id: string): Promise<{ ok: boolean; error?: string }> {
+export async function renameDeviceAction(_: FormState, fd: FormData): Promise<FormState> {
   try {
     const user = await assertRole("vendedor");
-    const did = uuid.parse(id);
-    await db.delete(t.devices).where(eq(t.devices.id, did));
-    await audit({ type: "user", id: user.id }, "device.delete", { type: "device", id: did }, {}, await ipHash());
+    const id = uuid.parse(fd.get("id"));
+    const parsed = deviceInput.pick({ name: true }).safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los datos.", fields: zodErrors(parsed.error) };
+    await db.update(t.devices).set(parsed.data).where(eq(t.devices.id, id));
+    await audit({ type: "user", id: user.id }, "device.update", { type: "device", id }, {}, await ipHash());
     revalidatePath("/admin", "layout");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: fail(e).error };
+    return fail(e);
   }
+}
+
+export async function deleteDeviceAction(_: FormState, fd: FormData) {
+  return remove("vendedor", fd, "device", async (id) => void (await db.delete(t.devices).where(eq(t.devices.id, id))));
+}
+
+export async function deleteReadingAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "reading", async (id) => void (await db.delete(t.deviceReadings).where(eq(t.deviceReadings.id, id))));
 }
