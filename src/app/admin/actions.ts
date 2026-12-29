@@ -127,7 +127,12 @@ export async function saveBreedAction(_: FormState, fd: FormData): Promise<FormS
 }
 
 export async function deleteBreedAction(_: FormState, fd: FormData) {
-  return remove("admin", fd, "breed", (id) => svc.deleteBreed(id));
+  return remove("admin", fd, "breed", async (id) => {
+    const choice = fd.get("registros");
+    const moveTo = uuid.safeParse(fd.get("destino")).data;
+    if (choice === "pasar" && !moveTo) throw new Error("Elija a qué raza pasarlos.");
+    await svc.deleteBreed(id, choice === "borrar" || choice === "pasar" ? { total: Number(fd.get("total")), moveTo: choice === "pasar" ? moveTo : undefined } : undefined);
+  });
 }
 
 /* ─────────────── Clientes ─────────────── */

@@ -62,10 +62,38 @@ export async function saveBreed(data: z.infer<typeof breedInput>, id?: string) {
   return row;
 }
 
-export async function deleteBreed(id: string) {
-  const [{ n }] = await db.select({ n: count() }).from(t.animals).where(eq(t.animals.breedId, id));
-  if (n > 0) throw new Error("No se puede eliminar: la raza tiene bovinos registrados.");
-  await db.delete(t.breeds).where(eq(t.breeds.id, id));
+/** Bovinos de cada raza (o de una), con si tienen ventas: se usa al borrar razas. */
+export async function breedRecords(breedId?: string) {
+  const rows = await db
+    .select({ id: t.animals.id, name: t.animals.name, breedId: t.animals.breedId, sold: sql<boolean>`exists (select 1 from sales s where s.animal_id = "animals"."id")` })
+    .from(t.animals)
+    .where(breedId ? eq(t.animals.breedId, breedId) : undefined)
+    .orderBy(asc(t.animals.name));
+  return Map.groupBy(rows, (r) => r.breedId);
+}
+
+/** `total` es cuántos registros vio la persona al confirmar: si cambió, no se borra nada. */
+export async function deleteBreed(id: string, records?: { total: number; moveTo?: string }) {
+  await db.transaction(async (tx) => {
+    const [breed] = await tx.select({ id: t.breeds.id }).from(t.breeds).where(eq(t.breeds.id, id)).for("update");
+    if (!breed) throw new Error("Esta raza ya no existe.");
+    const inBreed = eq(t.animals.breedId, id);
+    const [{ n }] = await tx.select({ n: count() }).from(t.animals).where(inBreed);
+    if (n > 0) {
+      if (records?.total !== n) throw new Error("Los registros de esta raza cambiaron. Recargue la página y revise de nuevo.");
+      if (records.moveTo) {
+        if (records.moveTo === id) throw new Error("Elija una raza distinta.");
+        const [target] = await tx.select({ id: t.breeds.id }).from(t.breeds).where(eq(t.breeds.id, records.moveTo));
+        if (!target) throw new Error("Esa raza ya no existe. Elija otra.");
+        await tx.update(t.animals).set({ breedId: target.id }).where(inBreed);
+      } else {
+        const [{ sold }] = await tx.select({ sold: count() }).from(t.sales).innerJoin(t.animals, eq(t.animals.id, t.sales.animalId)).where(inBreed);
+        if (sold > 0) throw new Error("Hay registros con ventas y no se pueden borrar. Páselos a otra raza.");
+        await tx.delete(t.animals).where(inBreed);
+      }
+    }
+    await tx.delete(t.breeds).where(eq(t.breeds.id, id));
+  });
 }
 
 /* ──────────────────────────────── Bovinos ──────────────────────────────── */

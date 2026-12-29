@@ -2,18 +2,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { deleteBreedAction } from "@/app/admin/actions";
+import { BreedRecords } from "@/components/admin/breed-delete";
 import { RowActions } from "@/components/admin/crud";
 import { PageHeader } from "@/components/admin/ui";
 import { labels } from "@/lib/format";
-import { listBreeds } from "@/server/services";
+import { breedRecords, listBreeds } from "@/server/services";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Razas" };
 
 export default async function AdminRazas() {
   const user = await requireUser();
-  const breeds = await listBreeds();
   const isAdmin = hasRole(user, "admin");
+  const [breeds, records] = await Promise.all([listBreeds(), isAdmin ? breedRecords() : null]);
   return (
     <>
       <PageHeader title="Razas" subtitle={`${breeds.length} razas en el programa`} action={isAdmin && <Link href="/admin/razas/nueva" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nueva</Link>} />
@@ -32,7 +33,7 @@ export default async function AdminRazas() {
                 view={`/razas/${b.slug}`}
                 external
                 edit={isAdmin ? `/admin/razas/${b.id}` : undefined}
-                remove={isAdmin ? { action: deleteBreedAction, id: b.id, detail: b.total ? `Tiene ${b.total} ${b.total === 1 ? "registro" : "registros"}: primero cámbielos de raza o bórrelos.` : "Desaparece de la página y del catálogo. No se puede deshacer." } : undefined}
+                remove={isAdmin ? { action: deleteBreedAction, id: b.id, detail: "Desaparece de la página y del catálogo. No se puede deshacer.", children: records?.get(b.id) && <BreedRecords records={records.get(b.id)!} others={breeds.filter((x) => x.id !== b.id).map(({ id, name }) => ({ id, name }))} /> } : undefined}
               />
             </div>
           </article>

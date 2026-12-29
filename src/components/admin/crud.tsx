@@ -61,6 +61,8 @@ type DeleteProps = {
   compact?: boolean;
   label?: string;
   before?: () => Promise<void>;
+  /** Preguntas adicionales dentro de la ventana. Con ellas, tras un error se puede corregir e intentar de nuevo. */
+  children?: React.ReactNode;
 };
 
 export function DeleteButton(p: DeleteProps) {
@@ -75,7 +77,7 @@ export function DeleteButton(p: DeleteProps) {
   );
 }
 
-function DeleteDialog({ action, id, name, detail, back, before, onClose }: DeleteProps & { onClose: () => void }) {
+function DeleteDialog({ action, id, name, detail, back, before, children, onClose }: DeleteProps & { onClose: () => void }) {
   const [state, run] = useActionState<FormState, FormData>(async (prev, fd) => {
     await before?.();
     const r = await action(prev, fd);
@@ -93,12 +95,15 @@ function DeleteDialog({ action, id, name, detail, back, before, onClose }: Delet
   return (
     <Modal title={`¿Borrar ${name}?`} onClose={onClose}>
       <p className="text-sm leading-relaxed text-mist">{detail ?? "Esta acción no se puede deshacer."}</p>
-      {state.error && <p role="alert" className="mt-4 rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{state.error}</p>}
-      <form action={run} className="mt-6 flex justify-end gap-2">
+      <form action={run} onReset={keepValues}>
         <input type="hidden" name="id" value={id} />
         {back && <input type="hidden" name="volver" value={back} />}
-        <button type="button" onClick={onClose} className="btn btn-ghost">{state.error ? "Cerrar" : "Cancelar"}</button>
-        {!state.error && <Submit className="btn-danger"><Trash2 className="h-4 w-4" /> Borrar</Submit>}
+        {children}
+        {state.error && <p role="alert" className="mt-4 rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">{state.error}</p>}
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn btn-ghost">{state.error && !children ? "Cerrar" : "Cancelar"}</button>
+          {(!state.error || children) && <Submit className="btn-danger"><Trash2 className="h-4 w-4" /> Borrar</Submit>}
+        </div>
       </form>
     </Modal>
   );
