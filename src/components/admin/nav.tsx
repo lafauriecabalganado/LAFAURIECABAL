@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import clsx from "clsx";
 import {
-  BarChart3, Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Globe, Plus, ScanLine, Handshake,
+  Beef, Dna, Inbox, LayoutDashboard, LogOut, Receipt, Settings, Users, MoreHorizontal, ExternalLink, Globe, Plus, ScanLine, Handshake, Wallet,
 } from "lucide-react";
 import { PublishSheet, canPublish } from "./publish-sheet";
 import { useState } from "react";
@@ -16,10 +16,10 @@ const items = [
   { href: "/admin/bovinos", label: "Bovinos", icon: Beef, min: "lector" },
   { href: "/admin/clientes", label: "Clientes", icon: Users, min: "lector" },
   { href: "/admin/ventas", label: "Ventas", icon: Receipt, min: "lector" },
+  { href: "/admin/gastos", label: "Gastos y costos", icon: Wallet, min: "admin" },
   { href: "/admin/comisionistas", label: "Comisionistas", icon: Handshake, min: "vendedor" },
   { href: "/admin/consultas", label: "Consultas web", icon: Inbox, min: "lector" },
   { href: "/admin/razas", label: "Razas", icon: Dna, min: "lector" },
-  { href: "/admin/analitica", label: "Analítica", icon: BarChart3, min: "lector" },
   { href: "/admin/dispositivos", label: "Dispositivos", icon: ScanLine, min: "lector" },
   { href: "/admin/sitio", label: "Sitio web", icon: Globe, min: "admin" },
   { href: "/admin/configuracion", label: "Configuración", icon: Settings, min: "admin" },

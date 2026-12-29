@@ -1,32 +1,79 @@
 import Link from "next/link";
-import { Beef, Inbox, Receipt, TrendingUp, Users, Plus, Eye, Handshake, ChevronRight } from "lucide-react";
+import { count, eq, min } from "drizzle-orm";
+import { Plus, Receipt } from "lucide-react";
+import { PageHeader } from "@/components/admin/ui";
+import { BiShell, type View } from "@/components/bi/shell";
+import { Clients } from "@/components/bi/views/clients";
+import { Finance } from "@/components/bi/views/finance";
+import { Summary } from "@/components/bi/views/summary";
+import { WebView } from "@/components/bi/views/web";
+import { db, t } from "@/db";
+import { isRange, RANGES } from "@/lib/analytics-ranges";
+import { daysBetween, isPeriod, periodRange, PERIODS } from "@/lib/bi/dates";
+import { demoBusiness, demoReport, demoTotals, demoWeb } from "@/lib/bi/demo";
+import { tasks } from "@/lib/bi/model";
+import { brand } from "@/lib/brand";
+import { shortCop, todayBogota } from "@/lib/format";
 import { commissionTotals } from "@/server/agents";
-import { PageHeader, Stat, Badge, Section } from "@/components/admin/ui";
-import { formatCop, formatDate, labels } from "@/lib/format";
-import { analyticsSummary, dashboardStats, listInquiries, listSales } from "@/server/services";
-import { requireUser, hasRole } from "@/server/session";
+import { analyticsReport } from "@/server/analytics";
+import { loadBusiness, loadWeb, loadWebTotals } from "@/server/bi";
+import { hasRole, requireUser } from "@/server/session";
+import { getSiteContent } from "@/server/site-content";
 
 export const metadata = { title: "Tablero" };
 
 export default async function Dashboard({ searchParams }: PageProps<"/admin">) {
   const user = await requireUser();
-  const denied = (await searchParams).denegado;
-  const [s, sales, inquiries, an, comm] = await Promise.all([
-    dashboardStats(),
-    listSales({ limit: 6 }),
-    listInquiries("nueva"),
-    analyticsSummary(30),
-    commissionTotals(),
-  ]);
+  const sp = await searchParams;
+  const admin = hasRole(user, "admin");
+  // Costos, gastos y utilidad: solo administradores.
+  const views = (["resumen", "contabilidad", "clientes", "web"] as const).filter((v) => v !== "contabilidad" || admin);
+  const view = views.find((v) => v === sp.ver) ?? "resumen";
+  const period = isPeriod(sp.periodo) ? sp.periodo : "12m";
+  // Las visitas se miran hasta por hora; las cuentas, por meses. Cada pestaña recuerda su período.
+  const web = isRange(sp.rango) ? sp.rango : "30d";
+  const demo = sp.ejemplo === "1";
+  const url = (o: { ver?: View; periodo?: string; rango?: string; ejemplo?: boolean } = {}) => {
+    const n = { ver: view, periodo: period, rango: web, ejemplo: demo, ...o };
+    const q = new URLSearchParams({ ...(n.ver !== "resumen" && { ver: n.ver }), ...(n.periodo !== "12m" && { periodo: n.periodo }), ...(n.rango !== "30d" && { rango: n.rango }), ...(n.ejemplo && { ejemplo: "1" }) }).toString();
+    return q ? `/admin?${q}` : "/admin";
+  };
+  const range = periodRange(period, todayBogota());
+  const b = demo ? demoBusiness(todayBogota()) : await loadBusiness();
+
+  let body: React.ReactNode;
+  let live: number | undefined;
+  if (view === "contabilidad") body = <Finance b={b} r={range} period={period} demo={demo} />;
+  else if (view === "clientes") body = <Clients b={b} demo={demo} />;
+  else if (view === "web") {
+    const [report, w] = demo ? [demoReport(web), demoWeb()] : await Promise.all([analyticsReport(web), loadWeb(web)]);
+    live = report.live;
+    body = <WebView report={report} w={w} b={b} demo={demo} />;
+  }
+  else {
+    const [visits, [inq], commissions, site] = demo
+      ? [demoTotals(), [{ n: 3, oldest: null }], { por_pagar: { amount: 1_450_000 } }, null]
+      : await Promise.all([
+          loadWebTotals(range),
+          db.select({ n: count(), oldest: min(t.inquiries.createdAt) }).from(t.inquiries).where(eq(t.inquiries.status, "nueva")),
+          commissionTotals(),
+          getSiteContent(),
+        ]);
+    const oldest = inq.oldest ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" }).format(inq.oldest) : b.today;
+    const list = tasks(b, {
+      inquiries: { n: Number(inq.n), days: demo ? 2 : Math.max(0, daysBetween(oldest, b.today)) },
+      dueCommissions: commissions.por_pagar.amount, sampleContact: site?.contact.whatsapp === brand.whatsapp, admin, money: shortCop,
+    });
+    body = <Summary b={b} r={range} web={visits} tasks={list} admin={admin} demo={demo} />;
+  }
+
   const hour = Number(new Intl.DateTimeFormat("es-CO", { hour: "numeric", hourCycle: "h23", timeZone: "America/Bogota" }).format(new Date()));
   const greet = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
-
   return (
     <>
-      {denied && <p className="mb-4 rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">No tiene permisos para esa sección.</p>}
+      {sp.denegado && <p className="mb-4 rounded-xl bg-bad/10 px-4 py-3 text-sm text-bad">No tiene permisos para esa sección.</p>}
       <PageHeader
         title={`${greet}, ${user.name.split(" ")[0]}`}
-        subtitle="Resumen comercial y genético en tiempo real."
         action={
           hasRole(user, "vendedor") && (
             <div className="flex gap-2">
@@ -36,87 +83,17 @@ export default async function Dashboard({ searchParams }: PageProps<"/admin">) {
           )
         }
       />
-      <div className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4">
-        <Stat label="Inventario disponible" value={s.inventory.disponibles} hint={`${s.inventory.total} registrados · ${s.inventory.reservados} reservados`} icon={Beef} href="/admin/bovinos" />
-        <Stat label="Clientes" value={s.clients.total} hint={`${s.clients.activos} activos · ${s.clients.prospectos} prospectos`} icon={Users} href="/admin/clientes" />
-        <Stat label="Ventas del mes" value={formatCop(s.salesMonth.value)} hint={`${s.salesMonth.count} cerradas`} icon={TrendingUp} href="/admin/ventas" />
-        <Stat label="En negociación" value={formatCop(s.pipelineValue)} hint="Cotizadas + reservadas" icon={Receipt} href="/admin/ventas" />
-      </div>
-      {comm.por_pagar.n > 0 && hasRole(user, "vendedor") && (
-        <Link href="/admin/comisionistas" className="card mt-3 flex items-center gap-3 border-gold/25 p-4 transition-colors hover:border-gold/50">
-          <span className="gold-squircle grid h-10 w-10 shrink-0 place-items-center rounded-[13px]"><Handshake className="h-5 w-5" /></span>
-          <span className="min-w-0 flex-1 text-sm">
-            <b className="text-gold tabular-nums">{formatCop(comm.por_pagar.amount)}</b> en comisiones por pagar
-            <span className="block text-xs text-dim">{comm.por_pagar.n} {comm.por_pagar.n === 1 ? "venta cerrada" : "ventas cerradas"} por comisionistas</span>
-          </span>
-          <ChevronRight className="h-4 w-4 text-dim" />
-        </Link>
-      )}
-
-      <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-        <Section title="Últimas ventas">
-          {sales.items.length ? (
-            <ul className="divide-y divide-line">
-              {sales.items.map((v) => (
-                <li key={v.id} className="flex items-center justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <Link href={`/admin/clientes/${v.client.id}`} className="block truncate font-medium hover:text-gold">{v.client.fullName}</Link>
-                    <p className="truncate text-xs text-mist">{v.animal.name} · {formatDate(v.saleDate)}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-semibold tabular-nums">{formatCop(v.priceCop * v.quantity)}</p>
-                    <Badge value={v.status} label={labels.saleStatus[v.status]} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-mist">Aún no hay ventas registradas.</p>
-          )}
-        </Section>
-
-        <Section title={`Consultas nuevas (${inquiries.length})`}>
-          {inquiries.length ? (
-            <ul className="space-y-3">
-              {inquiries.slice(0, 5).map((q) => (
-                <li key={q.id} className="rounded-2xl bg-white/[0.03] p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-sm font-medium">{q.name}</p>
-                    <span className="text-[0.65rem] text-dim">{formatDate(q.createdAt)}</span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-xs text-mist">{q.animal ? `${q.animal.name}: ` : ""}{q.message}</p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-mist">Sin consultas pendientes. 🎯</p>
-          )}
-          <Link href="/admin/consultas" className="btn btn-ghost btn-sm mt-4 w-full"><Inbox className="h-4 w-4" /> Gestionar consultas</Link>
-        </Section>
-      </div>
-
-      <Section title="Lo más visto en la web (30 días)" className="mt-4">
-        <div className="grid gap-6 md:grid-cols-3">
-          <div>
-            <p className="font-display text-3xl tabular-nums">{an.totals.visitors}</p>
-            <p className="text-xs text-mist">visitantes · {an.totals.views} páginas vistas</p>
-          </div>
-          <div className="md:col-span-2">
-            {an.topAnimals.length ? (
-              <ul className="space-y-2">
-                {an.topAnimals.slice(0, 5).map((a) => (
-                  <li key={a.id} className="flex items-center justify-between text-sm">
-                    <Link href={`/catalogo/${a.slug}`} target="_blank" className="truncate hover:text-gold">{a.name}</Link>
-                    <span className="flex items-center gap-1 text-mist"><Eye className="h-3.5 w-3.5" /> {a.views}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-mist">Aún no hay datos (solo se cuentan visitantes que aceptan cookies analíticas).</p>
-            )}
-          </div>
-        </div>
-      </Section>
+      <BiShell
+        view={view}
+        tabs={views.map((v) => ({ view: v, href: url({ ver: v }) }))}
+        options={view === "clientes" ? [] : view === "web" ? Object.entries(RANGES).map(([key, o]) => ({ key, label: o.label, href: url({ rango: key }) })) : Object.entries(PERIODS).map(([key, o]) => ({ key, label: o.label, href: url({ periodo: key }) }))}
+        option={view === "web" ? web : period}
+        demo={demo}
+        toggle={url({ ejemplo: !demo })}
+        live={live}
+      >
+        {body}
+      </BiShell>
     </>
   );
 }

@@ -2,6 +2,7 @@
  * Esquemas de validación (Zod) compartidos por el CRM, la API y los formularios públicos.
  * Toda entrada externa se valida aquí antes de tocar la base de datos.
  */
+import { expenseKeys } from "./expenses";
 import { z } from "zod";
 import { todayBogota } from "./format";
 import { normalizeEid } from "./devices/parse";
@@ -204,6 +205,19 @@ export const saleInput = z.object({
   /** % de comisión para esta venta (p. ej. 3 o 2,5). Si no se envía, el % del comisionista. */
   commissionPct: pct.optional(),
 });
+
+/** Pesos escritos como la gente los escribe: 1.500.000, $ 1500000. Sin decimales. */
+const pesos = z.preprocess(
+  (v) => (typeof v === "string" ? (v.replace(/[$\s.,]/g, "") === "" ? null : /^\d+$/.test(v.replace(/[$\s.,]/g, "")) ? Number(v.replace(/[$\s.,]/g, "")) : NaN) : v),
+  z.number("Escriba solo números").int().min(0).max(1e13).nullable(),
+);
+export const expenseInput = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elija la fecha").refine((v) => v <= todayBogota(), "La fecha no puede ser futura"),
+  category: z.enum(expenseKeys, "Elija una categoría"),
+  description: optText(200),
+  amountCop: pesos.refine((v): v is number => v != null && v > 0, "Escriba el valor"),
+});
+export const costsInput = z.array(z.object({ animalId: z.string().uuid(), costCop: pesos })).max(2000);
 
 export const interactionInput = z.object({
   clientId: z.string().uuid(),

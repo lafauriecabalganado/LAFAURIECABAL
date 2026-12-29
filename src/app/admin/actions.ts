@@ -19,6 +19,8 @@ import {
   readingInput,
   breedInput,
   clientInput,
+  costsInput,
+  expenseInput,
   formToObject,
   interactionInput,
   saleInput,
@@ -29,6 +31,7 @@ import { audit } from "@/server/audit";
 import { AuthError, assertRole, type Role } from "@/server/session";
 import * as svc from "@/server/services";
 import * as agents from "@/server/agents";
+import * as books from "@/server/expenses";
 import { siteUrl } from "@/lib/brand";
 import { saveSiteContent } from "@/server/site-content";
 import { siteContentSchema } from "@/lib/site-content";
@@ -192,6 +195,49 @@ export async function updateSaleStatusAction(fd: FormData) {
   await audit({ type: "user", id: user.id }, "sale.status", { type: "sale", id }, { from: sale.status, to: status });
   revalidatePath("/admin/ventas");
   revalidatePath("/admin/comisionistas", "layout");
+}
+
+/* ─────────────── Gastos y costos (solo administradores) ─────────────── */
+
+export async function saveExpenseAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const existing = fd.get("id");
+    const editId = typeof existing === "string" && existing ? uuid.parse(existing) : undefined;
+    const raw = formToObject(fd);
+    const parsed = expenseInput.safeParse(raw);
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error), data: Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === "string")) as Record<string, string> };
+    const row = await books.saveExpense(parsed.data, user.id, editId);
+    await audit({ type: "user", id: user.id }, editId ? "expense.update" : "expense.create", { type: "expense", id: row.id }, { category: row.category, amountCop: row.amountCop }, await ipHash());
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/admin/gastos");
+  redirect("/admin/gastos?guardado=1");
+}
+
+export async function deleteExpenseAction(fd: FormData) {
+  const user = await assertRole("admin");
+  const id = uuid.parse(fd.get("id"));
+  const row = await books.deleteExpense(id);
+  if (row) await audit({ type: "user", id: user.id }, "expense.delete", { type: "expense", id }, { date: row.date, category: row.category, amountCop: row.amountCop, description: row.description }, await ipHash());
+  revalidatePath("/admin/gastos");
+}
+
+/** Guarda solo los costos que cambiaron. */
+export async function saveCostsAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const parsed = costsInput.safeParse(JSON.parse(String(fd.get("costs") ?? "[]")));
+    if (!parsed.success) return { error: "Hay un costo mal escrito. Use solo números, por ejemplo 12.500.000." };
+    if (!parsed.data.length) return { ok: true };
+    await books.saveCosts(parsed.data);
+    await audit({ type: "user", id: user.id }, "animal.costs", undefined, { count: parsed.data.length }, await ipHash());
+    revalidatePath("/admin/gastos");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 /* ─────────────── Comisionistas ─────────────── */

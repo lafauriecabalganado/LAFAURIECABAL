@@ -6,15 +6,15 @@ import { RANGES, type MetricValues, type RangeKey } from "@/lib/analytics-ranges
 const BOGOTA_OFFSET = 5 * 3_600_000; // Colombia es UTC-5 todo el año
 
 /** Filas de SQL crudo: postgres.js devuelve un arreglo y PGlite un objeto con `rows`. */
-async function rows<T>(q: SQL): Promise<T[]> {
+export async function rows<T>(q: SQL): Promise<T[]> {
   const r = (await db.execute(q)) as unknown;
   return (Array.isArray(r) ? r : (r as { rows: T[] }).rows) as T[];
 }
 
 // Las fechas van como texto ISO: postgres.js no serializa Date en SQL crudo.
-const ts = (ms: number) => sql`${new Date(ms).toISOString()}::timestamptz`;
+export const ts = (ms: number) => sql`${new Date(ms).toISOString()}::timestamptz`;
 
-function windowOf(range: RangeKey) {
+export function windowOf(range: RangeKey) {
   const { step, points, unit } = RANGES[range];
   const now = Date.now();
   const floor = unit === "hour" ? 3_600_000 : 86_400_000;
@@ -27,7 +27,7 @@ function windowOf(range: RangeKey) {
 }
 
 /** Una fila por sesión. Sin vistas de página no hay sesión (p. ej. un cierre tardío de pestaña). */
-const sessionsCte = (from: number, to: number) => sql`
+export const sessionsCte = (from: number, to: number) => sql`
   s as (
     select session_id,
       min(visitor_id) as visitor_id,
@@ -36,6 +36,8 @@ const sessionsCte = (from: number, to: number) => sql`
       extract(epoch from max(created_at) - min(created_at))::float8 as secs,
       bool_or(type = 'cta_click') as contacted,
       bool_or(type = 'animal_view') as saw_animal,
+      (count(distinct entity_id) filter (where type = 'animal_view'))::int as animals,
+      bool_or(type = 'breed_view') as saw_breed,
       bool_or(type in ('animal_view', 'breed_view') or path like '/catalogo%' or path like '/razas%') as browsed,
       bool_or(standalone) as pwa,
       min(device) as device,
@@ -48,7 +50,7 @@ const sessionsCte = (from: number, to: number) => sql`
     having count(*) filter (where type = 'page_view') > 0
   )`;
 
-const engaged = sql`(secs >= 10 or views >= 2 or contacted)`;
+export const engaged = sql`(secs >= 10 or views >= 2 or contacted)`;
 const metricCols = sql`
   count(distinct visitor_id)::int as visitors,
   count(*)::int as sessions,

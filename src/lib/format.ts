@@ -4,6 +4,14 @@ const dateFmt = new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeZone
 const dateTimeFmt = new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota" });
 
 export const formatCop = (v?: number | null) => (v == null ? "Consultar" : cop.format(v));
+/** Pesos resumidos para tarjetas y gráficos: $ 850 mil, $ 12,5 M, $ 1.250 M. */
+export function shortCop(v: number) {
+  const n = Math.abs(v);
+  const [div, unit] = n >= 999_500 ? [1e6, "\u00a0M"] : n >= 1000 ? [1000, "\u00a0mil"] : [1, ""];
+  const x = v / div;
+  return `${v < 0 ? "−" : ""}$\u00a0${new Intl.NumberFormat("es-CO", { maximumFractionDigits: div === 1e6 && Math.abs(x) < 100 ? 1 : 0 }).format(Math.abs(x))}${unit}`;
+}
+export const formatPct = (v: number, digits = 0) => `${new Intl.NumberFormat("es-CO", { maximumFractionDigits: digits }).format(v * 100)}\u00a0%`;
 export const formatNumber = (v?: number | null) => (v == null ? "—" : num.format(v));
 /** Fecha "AAAA-MM-DD" (sin hora) se interpreta como día calendario, sin corrimiento de zona horaria. */
 const toDate = (v: string | Date) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00-05:00`) : new Date(v));

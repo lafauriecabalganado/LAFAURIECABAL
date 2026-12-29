@@ -3,7 +3,7 @@ import "server-only";
  * Capa de servicios: única puerta a la base de datos para el CRM (Server Actions),
  * la API pública v1 y las páginas. La autorización se valida ANTES de llamar aquí.
  */
-import { and, asc, count, desc, eq, gte, ilike, inArray, or, sql, sum, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
 import { syncCommission } from "./agents";
 import { slugify } from "@/lib/format";
@@ -438,44 +438,6 @@ export async function convertInquiry(id: string, userId: string) {
 }
 
 /* ──────────────────────────────── Tablero y analítica ──────────────────────────────── */
-
-export async function dashboardStats() {
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const [inv, cli, inq, salesMonth, pipeline] = await Promise.all([
-    db
-      .select({
-        total: count(),
-        disponibles: sql<number>`count(*) filter (where ${t.animals.status} = 'disponible')`.mapWith(Number),
-        reservados: sql<number>`count(*) filter (where ${t.animals.status} = 'reservado')`.mapWith(Number),
-      })
-      .from(t.animals),
-    db
-      .select({
-        total: count(),
-        activos: sql<number>`count(*) filter (where ${t.clients.status} = 'activo')`.mapWith(Number),
-        prospectos: sql<number>`count(*) filter (where ${t.clients.status} = 'prospecto')`.mapWith(Number),
-      })
-      .from(t.clients),
-    db.select({ n: count() }).from(t.inquiries).where(eq(t.inquiries.status, "nueva")),
-    db
-      .select({ n: count(), value: sum(sql`${t.sales.priceCop} * ${t.sales.quantity}`).mapWith(Number) })
-      .from(t.sales)
-      .where(and(inArray(t.sales.status, ["pagada", "entregada"]), gte(t.sales.saleDate, monthStart.toISOString().slice(0, 10)))),
-    db
-      .select({ value: sum(sql`${t.sales.priceCop} * ${t.sales.quantity}`).mapWith(Number) })
-      .from(t.sales)
-      .where(inArray(t.sales.status, ["cotizada", "reservada"])),
-  ]);
-  return {
-    inventory: inv[0],
-    clients: cli[0],
-    newInquiries: Number(inq[0].n),
-    salesMonth: { count: Number(salesMonth[0].n), value: salesMonth[0].value ?? 0 },
-    pipelineValue: pipeline[0].value ?? 0,
-  };
-}
 
 export async function analyticsSummary(days = 30) {
   const since = new Date(Date.now() - days * 86_400_000);

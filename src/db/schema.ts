@@ -2,6 +2,7 @@
  * Esquema de datos — LAFAURIE CABAL Genética Bovina.
  * PostgreSQL (PGlite en desarrollo, PostgreSQL gestionado en producción).
  */
+import type { ExpenseCategory } from "../lib/expenses";
 import type { DonorOffer, InquiryKind, ServiceKey } from "../lib/offer";
 import type { Registry } from "../lib/registry";
 import { relations, sql } from "drizzle-orm";
@@ -322,6 +323,35 @@ export const sales = pgTable(
     ...timestamps,
   },
   (t) => [index("sales_client_idx").on(t.clientId), index("sales_animal_idx").on(t.animalId), index("sales_agent_idx").on(t.agentId)],
+);
+
+/* ─────────────────────────────────── Contabilidad ─────────────────────────────────── */
+
+/**
+ * Lo invertido en cada bovino o en cada unidad (pajilla, embrión). Va en su propia tabla para que
+ * nunca viaje con los datos del bovino a la web pública ni a la API.
+ */
+export const animalCosts = pgTable("animal_costs", {
+  animalId: uuid("animal_id")
+    .primaryKey()
+    .references(() => animals.id, { onDelete: "cascade" }),
+  costCop: bigint("cost_cop", { mode: "number" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Gastos de operación. La compra de ganado no va aquí: es el costo del bovino. */
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    date: date("date").notNull(),
+    category: text("category").$type<ExpenseCategory>().notNull(),
+    description: text("description"),
+    amountCop: bigint("amount_cop", { mode: "number" }).notNull(),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("expenses_date_idx").on(t.date)],
 );
 
 /**
