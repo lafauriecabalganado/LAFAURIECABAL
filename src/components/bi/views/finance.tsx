@@ -77,13 +77,13 @@ export function Finance({ b, r, period, demo }: { b: m.Business; r: Range; perio
             </>
           ) : <p className="text-sm leading-relaxed text-mist">Se calcula con tres ventas o más en los últimos 12 meses, todas con costo, y un mes completo de gastos anotados.</p>}
         </ChartCard>
-        <ChartCard title="Cartera por cobrar" hint="Ventas reservadas, según los días que llevan">
+        <ChartCard title="Cartera por cobrar" hint="Saldos de ventas, según los días que llevan">
           {due.total ? (
             <>
               <p className="mb-6 text-3xl font-semibold tracking-tight">{shortCop(due.total)}</p>
               <Bars rows={due.bands.map((x) => ({ label: x.label, value: x.value, text: shortCop(x.value), aside: formatPct(x.value / due.total) }))} />
             </>
-          ) : <p className="text-sm text-mist">No hay ventas reservadas pendientes de pago.</p>}
+          ) : <p className="text-sm text-mist">No hay ventas con saldo pendiente.</p>}
         </ChartCard>
       </div>
 

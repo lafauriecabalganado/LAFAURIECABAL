@@ -8,12 +8,16 @@ import { addDays, addMonths, daysBetween, lastMonths, monthOf } from "./dates";
 
 export type SaleRow = {
   id: string; date: string; status: "cotizada" | "reservada" | "pagada" | "entregada" | "cancelada";
-  clientId: string; client: string; animal: string; animalId: string; breed: string; qty: number;
-  price: number;
-  /** Costo unitario; nulo si no se ha registrado. */
+  clientId: string; client: string; animal: string;
+  /** Valor de la venta sin IVA ni flete. */
+  total: number;
+  /** Lo que falta por recibir, ya sin retenciones. */
+  balance: number;
+  /** Costo de lo vendido; nulo si a algún producto le falta. */
   cost: number | null;
   /** Comisión de la venta (cero si no tiene). */
   commission: number;
+  lines: { animalId: string; breed: string; total: number; cost: number | null }[];
 };
 export type ExpenseRow = { date: string; category: ExpenseCategory; amount: number };
 export type AnimalRow = { id: string; name: string; breed: string; type: "ejemplar" | "embrion" | "pajilla" | "prenez"; status: "disponible" | "reservado" | "vendido" | "no_disponible"; price: number | null; cost: number | null; units: number | null; listed: string };
@@ -21,7 +25,8 @@ export type ClientRow = { id: string; name: string; status: string; source: stri
 export type Business = { today: string; sales: SaleRow[]; expenses: ExpenseRow[]; animals: AnimalRow[]; clients: ClientRow[] };
 
 export const closed = (s: SaleRow) => s.status === "pagada" || s.status === "entregada";
-export const total = (s: SaleRow) => s.price * s.qty;
+export const total = (s: SaleRow) => s.total;
+const costOf = (s: SaleRow) => st.sum(s.lines.map((l) => l.cost ?? 0));
 const inside = (d: string, from: string, to: string) => d >= from && d <= to;
 
 /* ───────────── Contabilidad ───────────── */
@@ -30,7 +35,7 @@ export function statement(b: Business, from: string, to: string) {
   const sales = b.sales.filter((s) => closed(s) && inside(s.date, from, to));
   const expenses = b.expenses.filter((e) => inside(e.date, from, to));
   const revenue = st.sum(sales.map(total));
-  const cost = st.sum(sales.map((s) => (s.cost ?? 0) * s.qty));
+  const cost = st.sum(sales.map((s) => costOf(s)));
   const commissions = st.sum(sales.map((s) => s.commission));
   const byCategory = new Map<ExpenseCategory, number>();
   for (const e of expenses) byCategory.set(e.category, (byCategory.get(e.category) ?? 0) + e.amount);
@@ -52,14 +57,14 @@ export const monthly = (b: Business, n: number) =>
     return { month, income: s.revenue, outgo: s.cost + s.commissions + s.spent };
   });
 
-/** Ventas reservadas: plata comprometida que falta por entrar, según su antigüedad. */
+/** Saldos de ventas reservadas, pagadas en parte o entregadas a crédito, según su antigüedad. */
 export function receivables(b: Business) {
-  const rows = b.sales.filter((s) => s.status === "reservada").map((s) => ({ ...s, days: Math.max(0, daysBetween(s.date, b.today)) }));
+  const rows = b.sales.filter((s) => (s.status === "reservada" || closed(s)) && s.balance > 0).map((s) => ({ ...s, days: Math.max(0, daysBetween(s.date, b.today)) }));
   const bands = [["0 a 30 días", 0, 30], ["31 a 60 días", 31, 60], ["61 a 90 días", 61, 90], ["Más de 90 días", 91, Infinity]] as const;
   return {
-    total: st.sum(rows.map(total)),
+    total: st.sum(rows.map((r) => r.balance)),
     overdue: rows.filter((r) => r.days > 30).sort((x, y) => y.days - x.days),
-    bands: bands.map(([label, lo, hi]) => ({ label, value: st.sum(rows.filter((r) => r.days >= lo && r.days <= hi).map(total)) })),
+    bands: bands.map(([label, lo, hi]) => ({ label, value: st.sum(rows.filter((r) => r.days >= lo && r.days <= hi).map((r) => r.balance)) })),
   };
 }
 
@@ -94,12 +99,15 @@ export function breakEven(b: Business) {
 export function byBreed(b: Business, from: string, to: string) {
   const m = new Map<string, { breed: string; count: number; revenue: number; cost: number; missing: number }>();
   for (const s of b.sales.filter((x) => closed(x) && inside(x.date, from, to))) {
-    const r = m.get(s.breed) ?? { breed: s.breed, count: 0, revenue: 0, cost: 0, missing: 0 };
-    r.count++;
-    r.revenue += total(s);
-    r.cost += (s.cost ?? 0) * s.qty + s.commission;
-    if (s.cost == null) r.missing++;
-    m.set(s.breed, r);
+    for (const [breed, lines] of Map.groupBy(s.lines, (l) => l.breed)) {
+      const r = m.get(breed) ?? { breed, count: 0, revenue: 0, cost: 0, missing: 0 };
+      const revenue = st.sum(lines.map((l) => l.total));
+      r.count++;
+      r.revenue += revenue;
+      r.cost += st.sum(lines.map((l) => l.cost ?? 0)) + (s.total ? s.commission * (revenue / s.total) : 0);
+      if (lines.some((l) => l.cost == null)) r.missing++;
+      m.set(breed, r);
+    }
   }
   return [...m.values()].sort((x, y) => y.revenue - x.revenue);
 }
@@ -144,7 +152,7 @@ export function pipeline(b: Business) {
 export const SURVIVAL_MIN = 5;
 export function timeToSell(b: Business) {
   const soldOn = new Map<string, string>();
-  for (const s of b.sales) if (closed(s) && s.date < (soldOn.get(s.animalId) ?? "9")) soldOn.set(s.animalId, s.date);
+  for (const s of b.sales) if (closed(s)) for (const l of s.lines) if (s.date < (soldOn.get(l.animalId) ?? "9")) soldOn.set(l.animalId, s.date);
   const items: { t: number; event: boolean }[] = [];
   for (const a of b.animals) {
     if (a.type !== "ejemplar" && a.type !== "prenez") continue;
@@ -315,7 +323,7 @@ export function tasks(b: Business, x: { inquiries: { n: number; days: number }; 
   if (x.sampleContact && x.admin) add(100, "contacto", "Ponga su WhatsApp real en la página", "Hoy aparece un número de ejemplo: quien le escriba por ahí no le llega.", "/admin/configuracion?ver=sitio", "Cambiar número");
   if (x.inquiries.n) add(90, "consultas", `Responda ${plural(x.inquiries.n, "consulta nueva", "consultas nuevas")}`, x.inquiries.days ? `La más antigua espera hace ${plural(x.inquiries.days, "día", "días")}.` : "Llegaron hoy.", "/admin/consultas", "Ver consultas");
   if (c.followUps.length) add(80, "seguimientos", `Llame a ${names(c.followUps.map((f) => f.name))}`, `${plural(c.followUps.length, "seguimiento programado", "seguimientos programados")} para hoy o antes.`, c.followUps.length === 1 ? `/admin/clientes/${c.followUps[0].id}` : "/admin/clientes", "Ver clientes");
-  if (r.overdue.length) add(75, "cartera", `Cobre ${x.money(st.sum(r.overdue.map(total)))}`, `${plural(r.overdue.length, "reserva lleva", "reservas llevan")} más de 30 días sin pago: ${names(r.overdue.map((s) => s.client))}.`, "/admin/ventas?estado=reservada", "Ver reservas");
+  if (r.overdue.length) add(75, "cartera", `Cobre ${x.money(st.sum(r.overdue.map((o) => o.balance)))}`, `${plural(r.overdue.length, "venta lleva", "ventas llevan")} más de 30 días con saldo: ${names(r.overdue.map((s) => s.client))}.`, "/admin/ventas?ver=saldo", "Ver saldos");
   if (p.stale.length) add(60, "cotizaciones", `Retome ${plural(p.stale.length, "cotización", "cotizaciones")} por ${x.money(st.sum(p.stale.map(total)))}`, `Llevan más de 14 días sin respuesta: ${names(p.stale.map((s) => s.client))}.`, "/admin/ventas?estado=cotizada", "Ver cotizaciones");
   const risk = c.buyers.filter((k) => k.segment === "riesgo").sort((k, l) => l.value - k.value);
   if (risk.length) add(50, "riesgo", `Recupere a ${names(risk.map((k) => k.name))}`, "Eran buenos compradores y dejaron de comprar.", risk.length === 1 ? `/admin/clientes/${risk[0].id}` : "/admin?ver=clientes", "Ver clientes");

@@ -25,7 +25,8 @@ export const GET = withApiKey("commissions:read", async ({ req }) => {
       agent: { id: c.agent.id, code: c.agent.code, fullName: c.agent.fullName },
       sale: { id: c.sale.id, date: c.sale.saleDate, status: c.sale.status },
       client: { id: c.client.id, fullName: c.client.fullName },
-      animal: { id: c.animal.id, name: c.animal.name, slug: c.animal.slug },
+      animal: c.items[0] ? { id: c.items[0].animal.id, name: c.items[0].animal.name, slug: c.items[0].animal.slug } : null,
+      items: c.items.map((i) => ({ animalId: i.animal.id, name: i.animal.name, quantity: i.quantity })),
     })),
   });
 });

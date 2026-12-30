@@ -55,7 +55,7 @@ export function Summary({ b, r, web, tasks, admin, demo }: { b: m.Business; r: R
           ? <Kpi label="Utilidad operacional" value={shortCop(now.profit)} hint={now.withoutCost.length ? "Faltan costos por anotar" : now.revenue ? `${formatPct(now.profit / now.revenue)} de los ingresos` : "Ingresos menos costos y gastos"}><Delta now={now.profit} before={before.profit} /></Kpi>
           : <Kpi label="Venta promedio" value={shortCop(now.ticket)}><Delta now={now.ticket} before={before.ticket} /></Kpi>}
         <Kpi label="Visitas al sitio" value={formatNumber(web.now.sessions)} hint={`${formatNumber(web.now.inquiries)} ${web.now.inquiries === 1 ? "consulta recibida" : "consultas recibidas"}`}><Delta now={web.now.sessions} before={web.before.sessions} /></Kpi>
-        <Kpi label="Por cobrar" value={shortCop(due.total)} hint={due.overdue.length ? `${due.overdue.length} con más de 30 días` : "Ventas reservadas"} />
+        <Kpi label="Por cobrar" value={shortCop(due.total)} hint={due.overdue.length ? `${due.overdue.length} con más de 30 días` : "Saldos de ventas"} />
         <Kpi label="En negociación" value={shortCop(pipe.value)} hint={`${pipe.count} ${pipe.count === 1 ? "cotización o reserva" : "cotizaciones y reservas"}`} />
         <Kpi label="Inventario a precio de venta" value={shortCop(stock.value)} hint={`${stock.available} disponibles${stock.withoutPrice ? ` · ${stock.withoutPrice} sin precio` : ""}`} />
       </KpiRow>

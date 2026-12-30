@@ -5,16 +5,18 @@ import { Badge, PageHeader, Section } from "@/components/admin/ui";
 import { DeleteButton, FormDialog } from "@/components/admin/crud";
 import { ApiKeyForm, ScopeFields } from "@/components/admin/api-key-form";
 import { SiteForm } from "@/components/admin/site-form";
+import { FiscalForm } from "@/components/admin/fiscal-form";
 import { UserForm } from "@/components/admin/user-form";
 import { deleteApiKeyAction, deleteUserAction, revokeApiKeyAction, setUserStatusAction, updateApiKeyAction, updateUserAction } from "@/app/admin/actions";
 import { db, t } from "@/db";
-import { formatDateTime, labels } from "@/lib/format";
+import { formatDateTime, labels, todayBogota } from "@/lib/format";
 import { requireUser } from "@/server/session";
+import { getFiscal } from "@/server/fiscal";
 import { getSiteContent } from "@/server/site-content";
 
 export const metadata = { title: "Configuración" };
 
-const tabs = { sitio: "Sitio web", equipo: "Equipo", api: "Llaves de API", auditoria: "Auditoría" };
+const tabs = { sitio: "Sitio web", ventas: "Ventas e impuestos", equipo: "Equipo", api: "Llaves de API", auditoria: "Auditoría" };
 type Tab = keyof typeof tabs;
 
 export default async function Config({ searchParams }: PageProps<"/admin/configuracion">) {
@@ -25,7 +27,7 @@ export default async function Config({ searchParams }: PageProps<"/admin/configu
     <>
       <PageHeader
         title="Configuración"
-        subtitle="La página, su equipo, las conexiones con otros sistemas y el registro de cambios."
+        subtitle="La página, los impuestos, su equipo, las conexiones con otros sistemas y el registro de cambios."
         action={tab === "sitio" && <Link href="/" target="_blank" className="btn btn-ghost btn-sm"><ExternalLink className="h-4 w-4" /> Ver sitio</Link>}
       />
       <nav aria-label="Configuración" className="no-scrollbar -mx-4 mb-6 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
@@ -33,7 +35,7 @@ export default async function Config({ searchParams }: PageProps<"/admin/configu
           <Link key={k} href={`/admin/configuracion?ver=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip !min-h-11 shrink-0 !px-4 !text-sm ${tab === k ? "!bg-gold !text-ink" : ""}`}>{label}</Link>
         ))}
       </nav>
-      {tab === "sitio" ? <Site /> : <System me={me} tab={tab} />}
+      {tab === "sitio" ? <Site /> : tab === "ventas" ? <Fiscal /> : <System me={me} tab={tab} />}
     </>
   );
 }
@@ -46,7 +48,11 @@ async function Site() {
   return <SiteForm content={content} updatedAt={row ? formatDateTime(row.updatedAt) : undefined} />;
 }
 
-async function System({ me, tab }: { me: { id: string }; tab: Exclude<Tab, "sitio"> }) {
+async function Fiscal() {
+  return <FiscalForm value={await getFiscal()} year={Number(todayBogota().slice(0, 4))} />;
+}
+
+async function System({ me, tab }: { me: { id: string }; tab: Exclude<Tab, "sitio" | "ventas"> }) {
   const [keys, users, logs] = await Promise.all([
     db.query.apiKeys.findMany({ orderBy: desc(t.apiKeys.createdAt) }),
     db.query.user.findMany({ orderBy: desc(t.user.createdAt) }),

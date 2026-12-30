@@ -36,7 +36,7 @@ export function demoBusiness(today: string): Business {
     const wait = Math.ceil(-Math.log(1 - r()) * 75) + 5;
     const a = animal(addDays(date, -wait), status === "reservada" ? "reservado" : status === "cotizada" || status === "cancelada" ? "disponible" : "vendido");
     const price = Math.round((a.price! * (0.93 + 0.07 * r())) / 100_000) * 100_000;
-    sales.push({ id: id("s", sales.length), date, status, clientId: c.id, client: c.name, animal: a.name, animalId: a.id, breed: a.breed, qty: 1, price, cost: a.cost, commission: r() < 0.3 && status !== "cancelada" ? price * 0.03 : 0 });
+    sales.push({ id: id("s", sales.length), date, status, clientId: c.id, client: c.name, animal: a.name, total: price, balance: status === "reservada" ? price : 0, cost: a.cost, lines: [{ animalId: a.id, breed: a.breed, total: price, cost: a.cost }], commission: r() < 0.3 && status !== "cancelada" ? price * 0.03 : 0 });
   };
   clients.forEach((c, i) => {
     if (i % 4 === 3) return;

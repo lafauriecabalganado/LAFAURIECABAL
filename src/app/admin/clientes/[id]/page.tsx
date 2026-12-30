@@ -11,6 +11,7 @@ import { Badge, PageHeader, Section } from "@/components/admin/ui";
 import { formatCop, formatDate, labels, todayBogota } from "@/lib/format";
 import { intlPhone } from "@/lib/ranchers";
 import { clientLinks, getClient } from "@/server/services";
+import { itemsLabel, saleNumber } from "@/lib/sale-docs";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Cliente" };
@@ -33,7 +34,7 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
   if (!c || !links) notFound();
   const seller = hasRole(user, "vendedor");
   const paid = c.sales.filter((s) => s.status === "pagada" || s.status === "entregada");
-  const total = paid.reduce((a, s) => a + s.priceCop * s.quantity, 0);
+  const total = paid.reduce((a, s) => a + s.subtotalCop, 0);
   const wa = intlPhone(c.phone);
   const tasks = c.interactions.filter((i) => i.nextFollowUp && !i.followUpDoneAt).sort((a, b) => (a.nextFollowUp! < b.nextFollowUp! ? -1 : 1));
   const shown = filters.find(([k]) => k === sp.ver) ?? filters[0];
@@ -112,15 +113,15 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
             {c.sales.length ? (
               <>
                 <p className="font-display text-2xl text-gold tabular-nums">{formatCop(total)}</p>
-                <p className="mb-2 text-xs text-mist">Total pagado</p>
+                <p className="mb-2 text-xs text-mist">Compras cerradas, sin IVA ni flete</p>
                 <ul className="divide-y divide-line">
                   {c.sales.map((s) => {
-                    const what = `${s.animal.name}${s.quantity > 1 ? ` × ${s.quantity}` : ""}`;
+                    const what = itemsLabel(s.items);
                     return (
                       <li key={s.id} className="py-3 text-sm">
-                        {seller ? <Link href={`/admin/ventas/${s.id}`} className="block truncate hover:text-gold">{what}</Link> : <span className="block truncate">{what}</span>}
-                        <span className="mt-1 flex items-center justify-between gap-2"><span className="font-semibold tabular-nums">{formatCop(s.priceCop * s.quantity)}</span><Badge value={s.status} label={labels.saleStatus[s.status]} /></span>
-                        <span className="text-xs text-dim">{formatDate(s.saleDate)}</span>
+                        <Link href={`/admin/ventas/${s.id}`} className="block truncate hover:text-gold">{what}</Link>
+                        <span className="mt-1 flex items-center justify-between gap-2"><span className="font-semibold tabular-nums">{formatCop(s.totalCop)}</span><Badge value={s.status} label={labels.saleStatus[s.status]} /></span>
+                        <span className="text-xs text-dim">{saleNumber(s.number)} · {formatDate(s.saleDate)}</span>
                       </li>
                     );
                   })}

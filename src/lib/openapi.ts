@@ -180,8 +180,12 @@ export function openapiSpec() {
           properties: { type: { enum: ["persona", "empresa"] }, fullName: { type: "string" }, docType: { enum: ["CC", "NIT", "CE", "PAS", "OTRO"] }, docNumber: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, city: { type: "string" }, department: { type: "string" }, farmName: { type: "string" }, status: { enum: [...clientStageKeys] }, source: { enum: ["web", "feria", "subasta", "referido", "redes", "otro"] }, dataConsent: { type: "boolean" } },
         },
         SaleInput: {
-          type: "object", required: ["clientId", "animalId", "priceCop"],
-          properties: { clientId: { type: "string", format: "uuid" }, animalId: { type: "string", format: "uuid" }, quantity: { type: "integer" }, priceCop: { type: "integer" }, status: { enum: ["cotizada", "reservada", "pagada", "entregada", "cancelada"] }, agentId: { type: ["string", "null"], format: "uuid", description: "Comisionista. Si se omite, se usa el que trajo al cliente." }, commissionPct: { type: "number", description: "% de comisión de esta venta (por defecto, el del comisionista)" }, saleDate: { type: "string", format: "date" }, paymentMethod: { type: "string" } },
+          type: "object", required: ["clientId"], description: "Envíe `items`, o `animalId` y `priceCop` si es un solo producto.",
+          properties: {
+            clientId: { type: "string", format: "uuid" },
+            items: { type: "array", items: { type: "object", required: ["animalId", "priceCop"], properties: { animalId: { type: "string", format: "uuid" }, quantity: { type: "integer" }, priceCop: { type: "integer", description: "Precio unitario sin IVA" }, ivaKind: { enum: ["exento", "excluido", "gravado"], description: "Si se omite, el que corresponde al producto" }, ivaBps: { type: "integer", description: "1900 = 19 %" } } } },
+            animalId: { type: "string", format: "uuid" }, quantity: { type: "integer" }, priceCop: { type: "integer" }, discountCop: { type: "integer" }, freightCop: { type: "integer" }, validUntil: { type: "string", format: "date" }, dueDate: { type: "string", format: "date" },
+            status: { enum: ["cotizada", "reservada", "pagada", "entregada", "cancelada"] }, agentId: { type: ["string", "null"], format: "uuid", description: "Comisionista. Si se omite, se usa el que trajo al cliente." }, commissionPct: { type: "number", description: "% de comisión de esta venta (por defecto, el del comisionista)" }, saleDate: { type: "string", format: "date" }, paymentMethod: { type: "string" } },
         },
       },
     },

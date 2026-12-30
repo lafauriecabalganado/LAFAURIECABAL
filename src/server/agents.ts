@@ -1,9 +1,10 @@
 import "server-only";
-import { and, count, desc, eq, gte, inArray, isNotNull, sql, sum, type AnyColumn } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, sql, sum, type AnyColumn } from "drizzle-orm";
 import type { z } from "zod";
 import { db, t } from "@/db";
 import type { Commission, Sale } from "@/db/schema";
 import { randomToken, sha256 } from "@/lib/crypto";
+import { itemsLabel } from "@/lib/sale-docs";
 import { toBps, type agentInput } from "@/lib/validation";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -64,7 +65,7 @@ async function metrics(agentIds?: string[]) {
       .select({
         agentId: t.sales.agentId,
         n: count(),
-        value: money(sql`sum(${t.sales.priceCop} * ${t.sales.quantity})`),
+        value: money(sql`sum(${t.sales.subtotalCop})`),
       })
       .from(t.sales)
       .where(and(isNotNull(t.sales.agentId), inArray(t.sales.status, ["pagada", "entregada"]), only(t.sales.agentId)))
@@ -175,7 +176,7 @@ export async function syncCommission(tx: Tx, sale: Sale, pct?: number) {
   const agent = await tx.query.agents.findFirst({ where: eq(t.agents.id, sale.agentId) });
   if (!agent) throw new Error("Comisionista no encontrado.");
   const rateBps = pct != null ? toBps(pct) : existing && existing.agentId === agent.id ? existing.rateBps : agent.commissionBps;
-  const baseCop = sale.priceCop * sale.quantity;
+  const baseCop = sale.subtotalCop; // sin IVA ni flete
   const status = saleStatusToCommission(sale.status);
   const values = {
     agentId: agent.id,
@@ -209,19 +210,25 @@ export async function listCommissions(f: { agentId?: string; status?: string } =
     .select({
       c: t.commissions,
       agent: { id: t.agents.id, fullName: t.agents.fullName, code: t.agents.code, payoutInfo: t.agents.payoutInfo },
-      sale: { id: t.sales.id, saleDate: t.sales.saleDate, status: t.sales.status, quantity: t.sales.quantity },
+      sale: { id: t.sales.id, saleDate: t.sales.saleDate, status: t.sales.status, number: t.sales.number },
       client: { id: t.clients.id, fullName: t.clients.fullName },
-      animal: { id: t.animals.id, name: t.animals.name, slug: t.animals.slug, productType: t.animals.productType },
     })
     .from(t.commissions)
     .innerJoin(t.agents, eq(t.agents.id, t.commissions.agentId))
     .innerJoin(t.sales, eq(t.sales.id, t.commissions.saleId))
     .innerJoin(t.clients, eq(t.clients.id, t.sales.clientId))
-    .innerJoin(t.animals, eq(t.animals.id, t.sales.animalId))
     .where(where.length ? and(...where) : undefined)
     .orderBy(desc(t.sales.saleDate), desc(t.commissions.createdAt))
     .limit(300);
-  return rows.map((r) => ({ ...r.c, agent: r.agent, sale: r.sale, client: r.client, animal: r.animal }));
+  const items = rows.length
+    ? await db.query.saleItems.findMany({
+        where: inArray(t.saleItems.saleId, rows.map((r) => r.sale.id)),
+        with: { animal: { columns: { id: true, name: true, slug: true, productType: true } } },
+        orderBy: asc(t.saleItems.position),
+      })
+    : [];
+  const bySale = Map.groupBy(items, (i) => i.saleId);
+  return rows.map((r) => ({ ...r.c, agent: r.agent, sale: r.sale, client: r.client, items: bySale.get(r.sale.id) ?? [] }));
 }
 export type CommissionRow = Awaited<ReturnType<typeof listCommissions>>[number];
 
@@ -292,7 +299,7 @@ export async function getPortal(token: string) {
       paidAt: c.paidAt,
       saleDate: c.sale.saleDate,
       client: short(c.client.fullName),
-      animal: c.animal.name,
+      animal: itemsLabel(c.items),
     })),
   };
 }

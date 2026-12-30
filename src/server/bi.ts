@@ -12,11 +12,17 @@ const day = (col: string) => sql.raw(`(${col} at time zone 'America/Bogota')::da
 export async function loadBusiness(): Promise<Business> {
   const [sales, expenses, animals, clients] = await Promise.all([
     rows<SaleRow>(sql`
-      select s.id, s.sale_date::text as date, s.status::text as status, s.client_id as "clientId", c.full_name as client,
-        a.name as animal, a.id as "animalId", b.name as breed, s.quantity as qty, s.price_cop::float8 as price,
-        k.cost_cop::float8 as cost, coalesce(m.amount_cop, 0)::float8 as commission
-      from sales s join clients c on c.id = s.client_id join animals a on a.id = s.animal_id join breeds b on b.id = a.breed_id
-      left join animal_costs k on k.animal_id = a.id
+      select s.id, s.sale_date::text as date, s.status::text as status, s.client_id as "clientId", c.full_name as client, l.label as animal,
+        s.subtotal_cop::float8 as total, l.cost::float8 as cost, l.lines, coalesce(m.amount_cop, 0)::float8 as commission,
+        (s.total_cop - s.withheld_cop - coalesce((select sum(amount_cop) from sale_payments p where p.sale_id = s.id), 0))::float8 as balance
+      from sales s join clients c on c.id = s.client_id
+      join lateral (
+        select (array_agg(a.name || case when i.quantity > 1 then ' × ' || i.quantity else '' end order by i.position))[1] || case when count(*) > 1 then ' y ' || (count(*) - 1) || ' más' else '' end as label,
+          case when bool_and(k.cost_cop is not null) then sum(k.cost_cop * i.quantity) end as cost,
+          jsonb_agg(jsonb_build_object('animalId', a.id, 'breed', b.name, 'cost', k.cost_cop * i.quantity,
+            'total', case when s.subtotal_cop + s.discount_cop > 0 then round(i.price_cop * i.quantity * s.subtotal_cop::numeric / (s.subtotal_cop + s.discount_cop)) else 0 end) order by i.position) as lines
+        from sale_items i join animals a on a.id = i.animal_id join breeds b on b.id = a.breed_id left join animal_costs k on k.animal_id = a.id
+        where i.sale_id = s.id) l on l.lines is not null
       left join commissions m on m.sale_id = s.id and m.status <> 'anulada'
       order by s.sale_date`),
     rows<ExpenseRow>(sql`select date::text as date, category, amount_cop::float8 as amount from expenses`),

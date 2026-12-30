@@ -85,6 +85,20 @@
       "when": 1798589857435,
       "tag": "0011_client_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798590527019,
+      "tag": "0012_sales_full",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798590527472,
+      "tag": "0013_sales_items_only",
+      "breakpoints": true
     }
   ]
 }

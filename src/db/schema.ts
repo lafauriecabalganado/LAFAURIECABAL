@@ -6,6 +6,8 @@ import type { ExpenseCategory } from "../lib/expenses";
 import type { DonorOffer, InquiryKind, ServiceKey } from "../lib/offer";
 import type { Farm, RancherStatus } from "../lib/ranchers";
 import type { Registry } from "../lib/registry";
+import type { DocKind, Transport } from "../lib/sale-docs";
+import type { IvaKind, SaleTax } from "../lib/tax";
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
@@ -16,6 +18,7 @@ import {
   jsonb,
   numeric,
   pgEnum,
+  serial,
   pgTable,
   text,
   timestamp,
@@ -308,24 +311,97 @@ export const sales = pgTable(
   "sales",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Consecutivo interno (V-0001). No es el número de la factura. */
+    number: serial("number").notNull().unique(),
     clientId: uuid("client_id")
       .notNull()
       .references(() => clients.id, { onDelete: "restrict" }),
-    animalId: uuid("animal_id")
-      .notNull()
-      .references(() => animals.id, { onDelete: "restrict" }),
-    quantity: integer("quantity").notNull().default(1),
-    priceCop: bigint("price_cop", { mode: "number" }).notNull(),
     status: saleStatusEnum("status").notNull().default("cotizada"),
     saleDate: date("sale_date").notNull().defaultNow(),
+    /** Hasta cuándo vale la cotización. */
+    validUntil: date("valid_until"),
+    /** Fecha límite de pago cuando es a crédito. */
+    dueDate: date("due_date"),
     paymentMethod: text("payment_method"),
+    discountCop: bigint("discount_cop", { mode: "number" }).notNull().default(0),
+    freightCop: bigint("freight_cop", { mode: "number" }).notNull().default(0),
+    /** Tarifas de esta venta. Los valores calculados quedan guardados abajo. */
+    tax: jsonb("tax").$type<Partial<SaleTax>>().notNull().default({}),
+    /** Productos menos descuento, sin IVA ni flete. Es la base de comisiones e ingresos. */
+    subtotalCop: bigint("subtotal_cop", { mode: "number" }).notNull().default(0),
+    ivaCop: bigint("iva_cop", { mode: "number" }).notNull().default(0),
+    /** Valor de la factura. */
+    totalCop: bigint("total_cop", { mode: "number" }).notNull().default(0),
+    /** Lo que descuenta el comprador por retenciones. */
+    withheldCop: bigint("withheld_cop", { mode: "number" }).notNull().default(0),
+    transport: jsonb("transport").$type<Transport>().notNull().default({}),
     notes: text("notes"),
     /** Comisionista que se lleva comisión por esta venta. */
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps,
   },
-  (t) => [index("sales_client_idx").on(t.clientId), index("sales_animal_idx").on(t.animalId), index("sales_agent_idx").on(t.agentId)],
+  (t) => [index("sales_client_idx").on(t.clientId), index("sales_agent_idx").on(t.agentId), index("sales_date_idx").on(t.saleDate)],
+);
+
+/** Animales y productos de la venta. */
+export const saleItems = pgTable(
+  "sale_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    animalId: uuid("animal_id")
+      .notNull()
+      .references(() => animals.id, { onDelete: "restrict" }),
+    position: integer("position").notNull().default(0),
+    quantity: integer("quantity").notNull().default(1),
+    priceCop: bigint("price_cop", { mode: "number" }).notNull(),
+    ivaKind: text("iva_kind").$type<IvaKind>().notNull().default("exento"),
+    ivaBps: integer("iva_bps").notNull().default(0),
+  },
+  (t) => [uniqueIndex("sale_items_uq").on(t.saleId, t.animalId), index("sale_items_animal_idx").on(t.animalId)],
+);
+
+/** Abonos y pagos recibidos. */
+export const salePayments = pgTable(
+  "sale_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    amountCop: bigint("amount_cop", { mode: "number" }).notNull(),
+    method: text("method"),
+    reference: text("reference"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sale_payments_sale_idx").on(t.saleId)],
+);
+
+/** Documentos de la venta (factura, guías, certificados). Solo sus datos: los archivos no se suben, porque el almacenamiento es público. */
+export const saleDocuments = pgTable(
+  "sale_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<DocKind>().notNull(),
+    status: text("status").$type<"listo" | "no_aplica">().notNull().default("listo"),
+    number: text("number"),
+    code: text("code"),
+    issuer: text("issuer"),
+    issuedOn: date("issued_on"),
+    expiresOn: date("expires_on"),
+    url: text("url"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("sale_documents_uq").on(t.saleId, t.kind)],
 );
 
 /* ─────────────────────────────────── Contabilidad ─────────────────────────────────── */
@@ -570,7 +646,7 @@ export const analyticsEvents = pgTable(
 export const breedsRelations = relations(breeds, ({ many }) => ({ animals: many(animals) }));
 export const animalsRelations = relations(animals, ({ one, many }) => ({
   breed: one(breeds, { fields: [animals.breedId], references: [breeds.id] }),
-  sales: many(sales),
+  saleItems: many(saleItems),
 }));
 export const clientsRelations = relations(clients, ({ many, one }) => ({
   sales: many(sales),
@@ -578,9 +654,21 @@ export const clientsRelations = relations(clients, ({ many, one }) => ({
   owner: one(user, { fields: [clients.ownerId], references: [user.id] }),
   agent: one(agents, { fields: [clients.agentId], references: [agents.id] }),
 }));
-export const salesRelations = relations(sales, ({ one }) => ({
+export const saleItemsRelations = relations(saleItems, ({ one }) => ({
+  sale: one(sales, { fields: [saleItems.saleId], references: [sales.id] }),
+  animal: one(animals, { fields: [saleItems.animalId], references: [animals.id] }),
+}));
+export const salePaymentsRelations = relations(salePayments, ({ one }) => ({
+  sale: one(sales, { fields: [salePayments.saleId], references: [sales.id] }),
+}));
+export const saleDocumentsRelations = relations(saleDocuments, ({ one }) => ({
+  sale: one(sales, { fields: [saleDocuments.saleId], references: [sales.id] }),
+}));
+export const salesRelations = relations(sales, ({ one, many }) => ({
   client: one(clients, { fields: [sales.clientId], references: [clients.id] }),
-  animal: one(animals, { fields: [sales.animalId], references: [animals.id] }),
+  items: many(saleItems),
+  payments: many(salePayments),
+  documents: many(saleDocuments),
   agent: one(agents, { fields: [sales.agentId], references: [agents.id] }),
   commission: one(commissions, { fields: [sales.id], references: [commissions.saleId] }),
 }));
@@ -611,6 +699,9 @@ export type Breed = typeof breeds.$inferSelect;
 export type Animal = typeof animals.$inferSelect;
 export type Client = typeof clients.$inferSelect;
 export type Sale = typeof sales.$inferSelect;
+export type SaleItem = typeof saleItems.$inferSelect;
+export type SalePayment = typeof salePayments.$inferSelect;
+export type SaleDocument = typeof saleDocuments.$inferSelect;
 export type Inquiry = typeof inquiries.$inferSelect;
 export type Agent = typeof agents.$inferSelect;
 export type Rancher = typeof ranchers.$inferSelect;

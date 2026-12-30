@@ -5,6 +5,7 @@
 import { clientStageKeys } from "./client-stages";
 import { expenseKeys } from "./expenses";
 import { z } from "zod";
+import { docKinds, purposes, type Purpose } from "./sale-docs";
 import { todayBogota } from "./format";
 import { normalizeEid } from "./devices/parse";
 import { donorPurposes, goalKeys, serviceKeys, type DonorPurpose } from "./offer";
@@ -193,26 +194,98 @@ export const clientInput = z.object({
 });
 export type ClientInput = z.infer<typeof clientInput>;
 
-export const saleInput = z.object({
-  clientId: z.string().uuid("Seleccione un cliente"),
-  animalId: z.string().uuid("Seleccione un bovino / producto"),
-  quantity: optInt.transform((v) => v ?? 1).pipe(z.number().int().min(1)),
-  priceCop: optNumber.pipe(z.number().int().min(0).max(1e13)),
-  status: z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]).default("cotizada"),
-  saleDate: optDate.transform((v) => v ?? todayBogota()),
-  paymentMethod: optText(60),
-  notes: optText(2000),
-  /** Comisionista. Si no se envía, se usa el que trajo al cliente; "" o null = sin comisión. */
-  agentId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
-  /** % de comisión para esta venta (p. ej. 3 o 2,5). Si no se envía, el % del comisionista. */
-  commissionPct: pct.optional(),
-});
-
 /** Pesos escritos como la gente los escribe: 1.500.000, $ 1500000. Sin decimales. */
 const pesos = z.preprocess(
   (v) => (typeof v === "string" ? (v.replace(/[$\s.,]/g, "") === "" ? null : /^\d+$/.test(v.replace(/[$\s.,]/g, "")) ? Number(v.replace(/[$\s.,]/g, "")) : NaN) : v),
   z.number("Escriba solo números").int().min(0).max(1e13).nullable(),
 );
+const jsonField = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  try { return v ? JSON.parse(v) : undefined; } catch { return v; }
+};
+const zeroPesos = pesos.optional().transform((v) => v ?? 0);
+const bpsField = z.number().int().min(0).max(10_000);
+const saleStatus = z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]);
+
+export const saleInput = z.preprocess(
+  (v) => {
+    // La API acepta también un solo producto con animalId, quantity y priceCop.
+    if (!v || typeof v !== "object") return v;
+    const { animalId, quantity, priceCop, ...rest } = v as Record<string, unknown>;
+    return rest.items === undefined && animalId !== undefined ? { ...rest, items: [{ animalId, quantity, priceCop }] } : rest;
+  },
+  z.object({
+    clientId: z.string("Seleccione un cliente").uuid("Seleccione un cliente"),
+    items: z.preprocess(
+      jsonField,
+      z
+        .array(
+          z.object({
+            animalId: z.string().uuid("Seleccione el animal o producto"),
+            quantity: optInt.optional().transform((v) => v ?? 1).pipe(z.number().int().min(1, "Mínimo 1")),
+            priceCop: pesos.pipe(z.number("Escriba el precio")),
+            ivaKind: z.enum(["exento", "excluido", "gravado"]).optional(),
+            ivaBps: bpsField.optional(),
+          }),
+          "Agregue al menos un animal o producto",
+        )
+        .min(1, "Agregue al menos un animal o producto")
+        .max(200, "Máximo 200 por venta"),
+    ),
+    discountCop: zeroPesos,
+    freightCop: zeroPesos,
+    /** Tarifas de retención de esta venta. Si no se envían, se usan las de Configuración. */
+    tax: z.preprocess(
+      jsonField,
+      z.object({ rete: z.boolean(), reteAgroBps: bpsField, reteComprasBps: bpsField, reteIva: z.boolean(), reteIvaBps: bpsField, reteIcaMil: z.number().min(0).max(100) }).partial().optional(),
+    ),
+    status: saleStatus.optional(),
+    saleDate: optDate.transform((v) => v ?? todayBogota()),
+    validUntil: optDate.optional(),
+    dueDate: optDate.optional(),
+    paymentMethod: optText(60),
+    notes: optText(2000),
+    /** Comisionista. Si no se envía, se usa el que trajo al cliente; "" o null = sin comisión. */
+    agentId: z.string().uuid().optional().nullable().or(z.literal("").transform(() => null)),
+    /** % de comisión para esta venta (p. ej. 3 o 2,5). Si no se envía, el % del comisionista. */
+    commissionPct: pct.optional(),
+  }),
+);
+
+const dayNotFuture = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elija la fecha").refine((v) => v <= todayBogota(), "La fecha del pago no puede ser futura");
+export const saleStatusInput = z.object({ id: z.string().uuid(), status: saleStatus, date: dayNotFuture.optional().transform((v) => v ?? todayBogota()), method: optText(60), reference: optText(120) });
+export const paymentInput = z.object({
+  saleId: z.string().uuid(),
+  date: dayNotFuture,
+  amountCop: pesos.pipe(z.number("Escriba el valor").min(1, "Escriba el valor")),
+  method: optText(60),
+  reference: optText(120),
+});
+export const documentInput = z
+  .object({
+    saleId: z.string().uuid(),
+    kind: z.enum(docKinds),
+    status: z.enum(["listo", "no_aplica"]).default("listo"),
+    number: optText(80),
+    code: optText(120),
+    issuer: optText(120),
+    issuedOn: optDate,
+    expiresOn: optDate,
+    url: z.preprocess((v) => (v === "" || v == null ? null : v), z.url({ protocol: /^https$/, error: "El enlace debe empezar por https://" }).max(500).nullable()),
+    notes: optText(500),
+  })
+  .refine((d) => d.status === "no_aplica" || d.number, { path: ["number"], message: "Escriba el número del documento" })
+  .refine((d) => d.status === "listo" || d.notes, { path: ["notes"], message: "Anote por qué no aplica" })
+  .refine((d) => !d.issuedOn || !d.expiresOn || d.expiresOn >= d.issuedOn, { path: ["expiresOn"], message: "Vence antes de expedirse: revise las fechas" });
+export const transportInput = z.object({
+  saleId: z.string().uuid(),
+  date: optDate,
+  purpose: z.preprocess((v) => (v === "" ? null : v), z.enum(Object.keys(purposes) as [Purpose, ...Purpose[]]).nullish()),
+  plate: optText(12).transform((v) => v?.toUpperCase() ?? null),
+  company: optText(120), driver: optText(120), driverDoc: optText(30), driverPhone: optText(30),
+  originFarm: optText(120), originRspp: optText(60), originPlace: optText(120), destFarm: optText(120), destRspp: optText(60), destPlace: optText(120), notes: optText(500),
+});
+
 export const expenseInput = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elija la fecha").refine((v) => v <= todayBogota(), "La fecha no puede ser futura"),
   category: z.enum(expenseKeys, "Elija una categoría"),

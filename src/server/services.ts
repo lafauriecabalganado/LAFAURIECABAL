@@ -5,8 +5,6 @@ import "server-only";
  */
 import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
-import type { Sale } from "@/db/schema";
-import { syncCommission } from "./agents";
 import { rows } from "./analytics";
 import { clientStageKeys, type Board, type BoardCard } from "@/lib/client-stages";
 import { slugify } from "@/lib/format";
@@ -14,7 +12,7 @@ import type { Registry } from "@/lib/registry";
 import { serviceOptions } from "@/lib/offer";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
-import type { breedInput, saleInput, interactionInput, interactionEdit, inquiryInput, manualInquiryInput } from "@/lib/validation";
+import type { breedInput, interactionInput, interactionEdit, inquiryInput, manualInquiryInput } from "@/lib/validation";
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
 
@@ -67,7 +65,7 @@ export async function saveBreed(data: z.infer<typeof breedInput>, id?: string) {
 /** Bovinos de cada raza (o de una), con si tienen ventas: se usa al borrar razas. */
 export async function breedRecords(breedId?: string) {
   const rows = await db
-    .select({ id: t.animals.id, name: t.animals.name, breedId: t.animals.breedId, sold: sql<boolean>`exists (select 1 from sales s where s.animal_id = "animals"."id")` })
+    .select({ id: t.animals.id, name: t.animals.name, breedId: t.animals.breedId, sold: sql<boolean>`exists (select 1 from sale_items s where s.animal_id = "animals"."id")` })
     .from(t.animals)
     .where(breedId ? eq(t.animals.breedId, breedId) : undefined)
     .orderBy(asc(t.animals.name));
@@ -89,7 +87,7 @@ export async function deleteBreed(id: string, records?: { total: number; moveTo?
         if (!target) throw new Error("Esa raza ya no existe. Elija otra.");
         await tx.update(t.animals).set({ breedId: target.id }).where(inBreed);
       } else {
-        const [{ sold }] = await tx.select({ sold: count() }).from(t.sales).innerJoin(t.animals, eq(t.animals.id, t.sales.animalId)).where(inBreed);
+        const [{ sold }] = await tx.select({ sold: count() }).from(t.saleItems).innerJoin(t.animals, eq(t.animals.id, t.saleItems.animalId)).where(inBreed);
         if (sold > 0) throw new Error("Hay registros con ventas y no se pueden borrar. Páselos a otra raza.");
         await tx.delete(t.animals).where(inBreed);
       }
@@ -233,7 +231,7 @@ export async function saveAnimal(data: AnimalInput, userId: string | null, id?: 
 }
 
 export async function deleteAnimal(id: string) {
-  const [{ n }] = await db.select({ n: count() }).from(t.sales).where(eq(t.sales.animalId, id));
+  const [{ n }] = await db.select({ n: count() }).from(t.saleItems).where(eq(t.saleItems.animalId, id));
   if (n > 0) {
     // Con ventas asociadas no se borra (trazabilidad): se despublica.
     await db.update(t.animals).set({ published: false, status: "no_disponible" }).where(eq(t.animals.id, id));
@@ -264,7 +262,7 @@ export async function listClients(f: { q?: string; status?: string; page?: numbe
   const limit = f.limit ?? 30;
   const page = f.page ?? 1;
   const cond = where.length ? and(...where) : undefined;
-  const totalSpent = sql<number>`coalesce(sum(${t.sales.priceCop} * ${t.sales.quantity}) filter (where ${t.sales.status} in ('pagada','entregada')), 0)`.mapWith(Number);
+  const totalSpent = sql<number>`coalesce(sum(${t.sales.subtotalCop}) filter (where ${t.sales.status} in ('pagada','entregada')), 0)`.mapWith(Number);
   const [rows, [{ total }]] = await Promise.all([
     db
       .select({ client: t.clients, purchases: count(t.sales.id), totalSpent })
@@ -298,7 +296,7 @@ export async function clientBoard(q?: string, perStage = 40): Promise<Board> {
     select r.id, r.full_name as name, r.status::text as stage, r.farm_name as farm, coalesce(r.city, r.department) as place, r.phone, r.total,
       coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.due::text as "followUp"
     from ranked r
-    left join lateral (select count(*) as n, sum(price_cop * quantity) as spent from sales where client_id = r.id and status in ('pagada', 'entregada')) s on true
+    left join lateral (select count(*) as n, sum(subtotal_cop) as spent from sales where client_id = r.id and status in ('pagada', 'entregada')) s on true
     left join lateral (select min(next_follow_up) as due from interactions where client_id = r.id and follow_up_done_at is null) i on true
     where r.n <= ${perStage}
     order by r.n`);
@@ -312,7 +310,7 @@ export async function getClient(id: string) {
     where: eq(t.clients.id, id),
     with: {
       sales: {
-        with: { animal: { columns: { id: true, name: true, slug: true, registration: true } }, commission: true, agent: { columns: { id: true, fullName: true } } },
+        with: { items: { with: { animal: { columns: { id: true, name: true, slug: true, registration: true } } }, orderBy: asc(t.saleItems.position) }, commission: true, agent: { columns: { id: true, fullName: true } } },
         orderBy: desc(t.sales.saleDate),
       },
       agent: { columns: { id: true, fullName: true, code: true } },
@@ -402,124 +400,6 @@ export async function clientLinks(id: string) {
 }
 
 export const deleteInteraction = (id: string) => db.delete(t.interactions).where(eq(t.interactions.id, id));
-
-/* ──────────────────────────────── Ventas ──────────────────────────────── */
-
-export async function listSales(f: { status?: string; clientId?: string; agentId?: string; page?: number; limit?: number } = {}) {
-  const where: SQL[] = [];
-  if (f.status) where.push(sql`${t.sales.status} = ${f.status}`);
-  if (f.clientId) where.push(eq(t.sales.clientId, f.clientId));
-  if (f.agentId) where.push(eq(t.sales.agentId, f.agentId));
-  const limit = f.limit ?? 50;
-  const page = f.page ?? 1;
-  const cond = where.length ? and(...where) : undefined;
-  const [rows, [{ total }]] = await Promise.all([
-    db
-      .select({
-        sale: t.sales,
-        client: { id: t.clients.id, fullName: t.clients.fullName },
-        animal: { id: t.animals.id, name: t.animals.name, registration: t.animals.registration, productType: t.animals.productType },
-        agent: { id: t.agents.id, fullName: t.agents.fullName },
-        commission: { id: t.commissions.id, amountCop: t.commissions.amountCop, rateBps: t.commissions.rateBps, status: t.commissions.status },
-      })
-      .from(t.sales)
-      .innerJoin(t.clients, eq(t.clients.id, t.sales.clientId))
-      .innerJoin(t.animals, eq(t.animals.id, t.sales.animalId))
-      .leftJoin(t.agents, eq(t.agents.id, t.sales.agentId))
-      .leftJoin(t.commissions, eq(t.commissions.saleId, t.sales.id))
-      .where(cond)
-      .orderBy(desc(t.sales.saleDate), desc(t.sales.createdAt))
-      .limit(limit)
-      .offset((page - 1) * limit),
-    db.select({ total: count() }).from(t.sales).where(cond),
-  ]);
-  return {
-    items: rows.map((r) => ({ ...r.sale, client: r.client, animal: r.animal, agent: r.agent, commission: r.commission })),
-    total: Number(total),
-    page,
-    limit,
-  };
-}
-
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-type StockLine = Pick<Sale, "animalId" | "quantity" | "status"> | null | undefined;
-/** Una cotización o una venta cancelada no apartan el animal ni descuentan unidades. */
-const holds = (s: Pick<Sale, "status">) => s.status !== "cotizada" && s.status !== "cancelada";
-
-/** Ajusta el inventario al crear, corregir o borrar una venta. Llamar con la venta ya guardada (o ya borrada). */
-async function syncStock(tx: Tx, before: StockLine, after: StockLine) {
-  for (const id of new Set([before?.animalId, after?.animalId])) {
-    if (!id) continue;
-    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, id) });
-    if (!animal) continue;
-    const used = (l: StockLine) => (l && l.animalId === id && holds(l) ? l.quantity : 0);
-    const was = used(before);
-    const now = used(after);
-    if (animal.productType === "ejemplar" || animal.productType === "prenez") {
-      if (!was && !now) continue;
-      const rows = await tx.select({ status: t.sales.status }).from(t.sales).where(eq(t.sales.animalId, id));
-      const active = rows.filter(holds);
-      const status = active.some((r) => r.status !== "reservada") ? "vendido" : active.length ? "reservado" : "disponible";
-      // Un animal retirado del catálogo no vuelve a ofrecerse solo.
-      if (status === "disponible" && animal.status === "no_disponible") continue;
-      await tx.update(t.animals).set({ status }).where(eq(t.animals.id, id));
-    } else if (animal.units != null && was !== now) {
-      const left = animal.units + was - now;
-      if (left < 0) throw new Error(`Solo quedan ${animal.units + was} unidades de ${animal.name}.`);
-      const status = left === 0 ? "vendido" : animal.status === "vendido" ? "disponible" : animal.status;
-      await tx.update(t.animals).set({ units: left, status }).where(eq(t.animals.id, id));
-    }
-  }
-}
-
-export async function getSale(id: string) {
-  return db.query.sales.findFirst({
-    where: eq(t.sales.id, id),
-    with: { client: { columns: { id: true, fullName: true } }, animal: { columns: { id: true, name: true } }, commission: true },
-  });
-}
-
-export async function saveSale(input: z.infer<typeof saleInput>, userId: string | null, id?: string) {
-  return db.transaction(async (tx) => {
-    const { commissionPct, ...data } = input;
-    const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, data.animalId), columns: { id: true } });
-    if (!animal) throw new Error("Bovino no encontrado.");
-    const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true, status: true } });
-    if (!client) throw new Error("Cliente no encontrado.");
-    const prev = id ? await tx.query.sales.findFirst({ where: eq(t.sales.id, id), with: { commission: true } }) : null;
-    if (id && !prev) throw new Error("Esta venta ya no existe.");
-    // Comisionista: el elegido; si no se indicó, el de la venta anterior o el que trajo al cliente.
-    const agentId = data.agentId !== undefined ? data.agentId : prev ? prev.agentId : client.agentId;
-    if (prev?.commission?.status === "pagada" && (agentId !== prev.agentId || data.priceCop * data.quantity !== prev.priceCop * prev.quantity)) {
-      throw new Error("La comisión de esta venta ya se pagó. Para cambiar el valor o el comisionista, primero deshaga ese pago en Comisionistas.");
-    }
-    const values = { ...data, agentId: agentId ?? null };
-    const [row] = id
-      ? await tx.update(t.sales).set(values).where(eq(t.sales.id, id)).returning()
-      : await tx.insert(t.sales).values({ ...values, createdBy: userId }).returning();
-    await syncCommission(tx, row, commissionPct);
-    await syncStock(tx, prev, row);
-    // Un comprador pasa a cliente activo.
-    if (data.status === "pagada" || data.status === "entregada") {
-      if (client.status !== "activo") {
-        await tx.update(t.clients).set({ status: "activo" }).where(eq(t.clients.id, data.clientId));
-        await tx.insert(t.interactions).values({ clientId: data.clientId, type: "nota", summary: "Se registró su compra en Ventas.", fromStage: client.status, toStage: "activo", userId });
-      }
-    }
-    return row;
-  });
-}
-
-export async function deleteSale(id: string) {
-  return db.transaction(async (tx) => {
-    const sale = await tx.query.sales.findFirst({ where: eq(t.sales.id, id), with: { commission: true } });
-    if (!sale) throw new Error("Esta venta ya no existe.");
-    if (sale.commission?.status === "pagada") throw new Error("La comisión de esta venta ya se pagó. Para borrarla, primero deshaga ese pago en Comisionistas.");
-    await tx.delete(t.sales).where(eq(t.sales.id, id)); // su comisión sin pagar se borra con ella
-    await syncStock(tx, sale, null);
-    return sale;
-  });
-}
 
 /* ──────────────────────────────── Consultas web ──────────────────────────────── */
 

@@ -27,13 +27,20 @@ import {
   interactionInput,
   manualInquiryInput,
   rancherInput,
+  documentInput,
+  paymentInput,
   saleInput,
+  saleStatusInput,
+  transportInput,
   zodErrors,
 } from "@/lib/validation";
 import { generateApiKey } from "@/server/api";
 import { audit } from "@/server/audit";
 import { AuthError, assertRole, type Role } from "@/server/session";
 import * as svc from "@/server/services";
+import * as sales from "@/server/sales";
+import { saveFiscal } from "@/server/fiscal";
+import { fiscalInput, toFiscal } from "@/lib/fiscal";
 import * as agents from "@/server/agents";
 import * as books from "@/server/expenses";
 import * as directory from "@/server/ranchers";
@@ -212,38 +219,86 @@ export async function deleteInteractionAction(_: FormState, fd: FormData) {
 /* ─────────────── Ventas ─────────────── */
 
 export async function saveSaleAction(_: FormState, fd: FormData): Promise<FormState> {
+  let id: string;
   try {
     const user = await assertRole("vendedor");
     const editId = editIdOf(fd);
     const parsed = saleInput.safeParse(formToObject(fd));
     if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
-    const row = await svc.saveSale(parsed.data, user.id, editId);
-    await audit({ type: "user", id: user.id }, editId ? "sale.update" : "sale.create", { type: "sale", id: row.id }, { status: row.status, priceCop: row.priceCop }, await ipHash());
+    const row = await sales.saveSale(parsed.data, user.id, editId);
+    id = row.id;
+    await audit({ type: "user", id: user.id }, editId ? "sale.update" : "sale.create", { type: "sale", id }, { status: row.status, totalCop: row.totalCop }, await ipHash());
     revalidatePath("/", "layout");
   } catch (e) {
     return fail(e);
   }
-  redirect("/admin/ventas");
+  redirect(`/admin/ventas/${id}`);
 }
 
 export async function deleteSaleAction(_: FormState, fd: FormData) {
-  return remove("admin", fd, "sale", async (id) => void (await svc.deleteSale(id)));
+  return remove("admin", fd, "sale", async (id) => void (await sales.deleteSale(id)));
 }
 
-export async function updateSaleStatusAction(fd: FormData) {
-  const user = await assertRole("vendedor");
-  const id = uuid.parse(fd.get("id"));
-  const status = z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]).parse(fd.get("status"));
-  const sale = await db.query.sales.findFirst({ where: eq(t.sales.id, id) });
-  if (!sale) return;
+/** Guarda una parte de la venta (estado, pago, documento o transporte) y refresca lo que depende de ella. */
+async function salePart<T>(fd: FormData, schema: z.ZodType<T>, event: string, run: (data: T, userId: string) => Promise<Record<string, unknown> | void>): Promise<FormState> {
   try {
-    await svc.saveSale({ ...sale, status }, user.id, id);
+    const user = await assertRole("vendedor");
+    const parsed = schema.safeParse(formToObject(fd));
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    const detail = await run(parsed.data, user.id);
+    const saleId = fd.get("saleId") ?? fd.get("id");
+    await audit({ type: "user", id: user.id }, event, { type: "sale", id: String(saleId) }, detail ?? {}, await ipHash());
+    revalidatePath("/", "layout");
+    return { ok: true };
   } catch (e) {
-    redirect(`/admin/ventas?error=${encodeURIComponent(fail(e).error!)}`);
+    return fail(e);
   }
-  await audit({ type: "user", id: user.id }, "sale.status", { type: "sale", id }, { from: sale.status, to: status });
-  revalidatePath("/admin/ventas");
-  revalidatePath("/admin/comisionistas", "layout");
+}
+
+export async function setSaleStatusAction(_: FormState, fd: FormData) {
+  return salePart(fd, saleStatusInput, "sale.status", async (d, userId) => {
+    const r = await sales.setSaleStatus(d, userId);
+    return { from: r.from, to: r.sale.status };
+  });
+}
+export async function addPaymentAction(_: FormState, fd: FormData) {
+  return salePart(fd, paymentInput, "sale.payment", async (d, userId) => {
+    await sales.addPayment(d, userId);
+    return { amountCop: d.amountCop };
+  });
+}
+export async function deletePaymentAction(_: FormState, fd: FormData) {
+  return remove("admin", fd, "sale_payment", (id, userId) => sales.deletePayment(id, userId));
+}
+export async function saveDocumentAction(_: FormState, fd: FormData) {
+  return salePart(fd, documentInput, "sale.document", async (d) => {
+    await sales.saveDocument(d);
+    return { kind: d.kind, status: d.status };
+  });
+}
+export async function deleteDocumentAction(_: FormState, fd: FormData) {
+  return remove("vendedor", fd, "sale_document", (id) => sales.deleteDocument(id));
+}
+export async function saveTransportAction(_: FormState, fd: FormData) {
+  return salePart(fd, transportInput, "sale.transport", (d) => sales.saveTransport(d));
+}
+
+/** Datos del vendedor y reglas de impuestos. */
+export async function saveFiscalAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("admin");
+    const raw = unflatten(fd) as { seller?: Record<string, unknown>; rules?: Record<string, unknown> };
+    // Los años son claves, no posiciones: se leen aparte para que no se vuelvan una lista.
+    const uvt = Object.fromEntries([...fd.entries()].filter(([k, v]) => k.startsWith("rules.uvt.") && v !== "").map(([k, v]) => [k.slice(10), v]));
+    const parsed = fiscalInput.safeParse({ seller: { ...raw.seller, invoicing: raw.seller?.invoicing === "si" }, rules: { ...raw.rules, uvt } });
+    if (!parsed.success) return { error: "Revise los campos marcados.", fields: zodErrors(parsed.error) };
+    await saveFiscal(toFiscal(parsed.data), user.id);
+    await audit({ type: "user", id: user.id }, "fiscal.update", { type: "site", id: "fiscal" }, {}, await ipHash());
+    revalidatePath("/admin", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 /* ─────────────── Gastos y costos (solo administradores) ─────────────── */

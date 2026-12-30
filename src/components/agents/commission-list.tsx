@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { itemsLabel } from "@/lib/sale-docs";
 import { CheckCircle2, Undo2 } from "lucide-react";
 import { payCommissionAction, revertCommissionAction } from "@/app/admin/actions";
 import { Badge } from "@/components/admin/ui";
@@ -22,7 +23,7 @@ export function CommissionList({ items, canPay, showAgent }: { items: Commission
                 <Link href={`/admin/clientes/${c.client.id}`} className="font-medium hover:text-gold">{c.client.fullName}</Link>
               </p>
               <p className="mt-0.5 text-xs text-mist">
-                {c.animal.name}{c.sale.quantity > 1 ? ` × ${c.sale.quantity}` : ""} · {labels.productType[c.animal.productType]} · venta {labels.saleStatus[c.sale.status].toLowerCase()} el {formatDate(c.sale.saleDate)}
+                {itemsLabel(c.items)} · venta {labels.saleStatus[c.sale.status].toLowerCase()} el {formatDate(c.sale.saleDate)}
               </p>
               <p className="mt-0.5 text-xs text-dim">
                 {formatPct(c.rateBps)} de {formatCop(c.baseCop)}
