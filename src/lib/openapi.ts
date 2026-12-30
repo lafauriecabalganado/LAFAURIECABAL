@@ -1,4 +1,5 @@
 import { siteUrl } from "@/lib/brand";
+import { clientStageKeys } from "./client-stages";
 import { API_SCOPES } from "@/lib/validation";
 
 const ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
@@ -176,7 +177,7 @@ export function openapiSpec() {
         Client: { type: "object", properties: { id: { type: "string", format: "uuid" }, fullName: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, status: { type: "string" }, purchases: { type: "integer" }, totalSpent: { type: "integer" } } },
         ClientInput: {
           type: "object", required: ["fullName"],
-          properties: { type: { enum: ["persona", "empresa"] }, fullName: { type: "string" }, docType: { enum: ["CC", "NIT", "CE", "PAS", "OTRO"] }, docNumber: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, city: { type: "string" }, department: { type: "string" }, farmName: { type: "string" }, status: { enum: ["prospecto", "activo", "inactivo"] }, source: { enum: ["web", "feria", "subasta", "referido", "redes", "otro"] }, dataConsent: { type: "boolean" } },
+          properties: { type: { enum: ["persona", "empresa"] }, fullName: { type: "string" }, docType: { enum: ["CC", "NIT", "CE", "PAS", "OTRO"] }, docNumber: { type: "string" }, email: { type: "string" }, phone: { type: "string" }, city: { type: "string" }, department: { type: "string" }, farmName: { type: "string" }, status: { enum: [...clientStageKeys] }, source: { enum: ["web", "feria", "subasta", "referido", "redes", "otro"] }, dataConsent: { type: "boolean" } },
         },
         SaleInput: {
           type: "object", required: ["clientId", "animalId", "priceCop"],

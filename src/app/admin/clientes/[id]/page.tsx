@@ -30,7 +30,7 @@ export default async function ClientDetail({ params }: PageProps<"/admin/cliente
             <div className="flex flex-wrap items-center gap-2">
               <Link href={`/admin/ventas/nueva?cliente=${c.id}`} className="btn btn-gold btn-sm"><Receipt className="h-4 w-4" /> Venta</Link>
               <Link href={`/admin/clientes/${c.id}/editar`} className="btn btn-ghost btn-sm"><Pencil className="h-4 w-4" /> Editar</Link>
-              {hasRole(user, "admin") && <DeleteButton action={deleteClientAction} id={c.id} name={c.fullName} back="/admin/clientes" detail="Se borran sus datos y todo su seguimiento. No se puede deshacer. Si tiene ventas no se puede borrar: márquelo como inactivo." />}
+              {hasRole(user, "admin") && <DeleteButton action={deleteClientAction} id={c.id} name={c.fullName} back="/admin/clientes" detail="Se borran sus datos de Clientes y todo su seguimiento. Si vino del Directorio, allí se conserva. Si tiene ventas no se puede borrar: páselo a Inactivo." />}
             </div>
           )
         }

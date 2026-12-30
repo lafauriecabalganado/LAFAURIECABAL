@@ -71,6 +71,13 @@
       "when": 1798584758423,
       "tag": "0009_ranchers",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798588940705,
+      "tag": "0010_client_stages",
+      "breakpoints": true
     }
   ]
 }

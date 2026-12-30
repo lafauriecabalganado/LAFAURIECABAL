@@ -7,6 +7,8 @@ import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzl
 import { db, t } from "@/db";
 import type { Sale } from "@/db/schema";
 import { syncCommission } from "./agents";
+import { rows } from "./analytics";
+import { clientStageKeys, type Board, type BoardCard, type ClientStage } from "@/lib/client-stages";
 import { slugify } from "@/lib/format";
 import type { Registry } from "@/lib/registry";
 import { serviceOptions } from "@/lib/offer";
@@ -284,6 +286,32 @@ export async function listClients(f: { q?: string; status?: string; page?: numbe
   };
 }
 
+/** Clientes por etapa para el tablero: los más recientes de cada columna y cuántos hay en total. */
+export async function clientBoard(q?: string, perStage = 40): Promise<Board> {
+  const term = q && like(q);
+  const found = await rows<BoardCard & { total: number }>(sql`
+    with ranked as (
+      select c.*, row_number() over (partition by c.status order by c.updated_at desc) as n, count(*) over (partition by c.status)::int as total
+      from clients c
+      ${term ? sql`where c.full_name ilike ${term} or c.email ilike ${term} or c.doc_number ilike ${term} or c.farm_name ilike ${term} or c.city ilike ${term} or c.phone ilike ${term}` : sql``}
+    )
+    select r.id, r.full_name as name, r.status::text as stage, r.farm_name as farm, coalesce(r.city, r.department) as place, r.phone, r.total,
+      coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.next_follow_up::text as "followUp"
+    from ranked r
+    left join lateral (select count(*) as n, sum(price_cop * quantity) as spent from sales where client_id = r.id and status in ('pagada', 'entregada')) s on true
+    left join lateral (select next_follow_up from interactions where client_id = r.id order by created_at desc limit 1) i on true
+    where r.n <= ${perStage}
+    order by r.n`);
+  const totals = Object.fromEntries(clientStageKeys.map((k) => [k, found.find((c) => c.stage === k)?.total ?? 0])) as Board["totals"];
+  const cards = found.map(({ id, name, stage, farm, place, phone, purchases, spent, followUp }) => ({ id, name, stage, farm, place, phone, purchases, spent, followUp }));
+  return { cards, totals };
+}
+
+export async function moveClient(id: string, stage: ClientStage) {
+  const [row] = await db.update(t.clients).set({ status: stage }).where(eq(t.clients.id, id)).returning({ id: t.clients.id });
+  if (!row) throw new Error("Este cliente ya no existe.");
+}
+
 export async function getClient(id: string) {
   return db.query.clients.findFirst({
     where: eq(t.clients.id, id),
@@ -317,7 +345,7 @@ export async function saveClient(data: ClientInput, userId: string | null, id?: 
 
 export async function deleteClient(id: string) {
   const [{ n }] = await db.select({ n: count() }).from(t.sales).where(eq(t.sales.clientId, id));
-  if (n > 0) throw new Error("El cliente tiene ventas registradas; márquelo como inactivo.");
+  if (n > 0) throw new Error("El cliente tiene ventas registradas: páselo a Inactivo.");
   await db.delete(t.clients).where(eq(t.clients.id, id));
 }
 

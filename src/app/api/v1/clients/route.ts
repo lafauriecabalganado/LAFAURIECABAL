@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clientStageKeys } from "@/lib/client-stages";
 import { clientInput } from "@/lib/validation";
 import { audit } from "@/server/audit";
 import { ok, options, readJson, searchParams, withApiKey } from "@/server/api";
@@ -6,7 +7,7 @@ import { listClients, saveClient } from "@/server/services";
 
 const query = z.object({
   q: z.string().max(100).optional(),
-  status: z.enum(["prospecto", "activo", "inactivo"]).optional(),
+  status: z.enum(clientStageKeys).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

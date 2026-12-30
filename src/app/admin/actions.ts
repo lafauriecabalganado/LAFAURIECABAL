@@ -37,6 +37,7 @@ import * as agents from "@/server/agents";
 import * as books from "@/server/expenses";
 import * as directory from "@/server/ranchers";
 import { siteUrl } from "@/lib/brand";
+import { clientStageKeys } from "@/lib/client-stages";
 import { saveSiteContent } from "@/server/site-content";
 import { siteContentSchema } from "@/lib/site-content";
 import { z } from "zod";
@@ -153,6 +154,20 @@ export async function saveClientAction(_: FormState, fd: FormData): Promise<Form
     return fail(e);
   }
   redirect(`/admin/clientes/${id}`);
+}
+
+/** Cambia de etapa a un cliente desde el tablero. */
+export async function moveClientAction(id: string, stage: string): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const to = z.enum(clientStageKeys).parse(stage);
+    await svc.moveClient(uuid.parse(id), to);
+    await audit({ type: "user", id: user.id }, "client.stage", { type: "client", id }, { status: to }, await ipHash());
+    revalidatePath("/admin", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
 }
 
 export async function deleteClientAction(_: FormState, fd: FormData) {

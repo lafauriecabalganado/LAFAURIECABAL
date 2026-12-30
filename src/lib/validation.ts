@@ -2,6 +2,7 @@
  * Esquemas de validación (Zod) compartidos por el CRM, la API y los formularios públicos.
  * Toda entrada externa se valida aquí antes de tocar la base de datos.
  */
+import { clientStageKeys } from "./client-stages";
 import { expenseKeys } from "./expenses";
 import { z } from "zod";
 import { todayBogota } from "./format";
@@ -184,7 +185,7 @@ export const clientInput = z.object({
   country: text(60).default("Colombia"),
   farmName: optText(120),
   interests: z.array(text(60)).max(20).default([]),
-  status: z.enum(["prospecto", "activo", "inactivo"]).default("prospecto"),
+  status: z.enum(clientStageKeys).default("prospecto"),
   source: z.enum(["web", "feria", "subasta", "referido", "redes", "otro"]).default("otro"),
   notes: optText(4000),
   dataConsent: bool.default(false),

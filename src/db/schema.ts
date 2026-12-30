@@ -247,6 +247,8 @@ export const agents = pgTable(
 );
 export const clientStatusEnum = pgEnum("client_status", [
   "prospecto",
+  "contactado",
+  "negociacion",
   "activo",
   "inactivo",
 ]);

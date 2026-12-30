@@ -1,3 +1,4 @@
+import { clientStages } from "./client-stages";
 const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const num = new Intl.NumberFormat("es-CO");
 const dateFmt = new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeZone: "America/Bogota" });
@@ -49,7 +50,7 @@ export const labels = {
   },
   status: { disponible: "Disponible", reservado: "Reservado", vendido: "Vendido", no_disponible: "No disponible" },
   aptitude: { carne: "Carne", leche: "Leche", doble_proposito: "Doble propósito" },
-  clientStatus: { prospecto: "Prospecto", activo: "Activo", inactivo: "Inactivo" },
+  clientStatus: clientStages,
   clientSource: { web: "Sitio web", feria: "Feria", subasta: "Subasta", referido: "Referido", redes: "Redes sociales", otro: "Otro" },
   saleStatus: { cotizada: "Cotizada", reservada: "Reservada", pagada: "Pagada", entregada: "Entregada", cancelada: "Cancelada" },
   inquiryStatus: { nueva: "Nueva", en_gestion: "En gestión", convertida: "Convertida", descartada: "Descartada" },
