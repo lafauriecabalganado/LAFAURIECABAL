@@ -39,6 +39,7 @@ import { audit } from "@/server/audit";
 import { AuthError, assertRole, type Role } from "@/server/session";
 import * as svc from "@/server/services";
 import * as sales from "@/server/sales";
+import { addActivity } from "@/server/quotes";
 import { saveFiscal } from "@/server/fiscal";
 import { fiscalInput, toFiscal } from "@/lib/fiscal";
 import * as agents from "@/server/agents";
@@ -172,11 +173,11 @@ export async function addInteractionAction(_: FormState, fd: FormData): Promise<
     const user = await assertRole("vendedor");
     const parsed = interactionInput.safeParse(formToObject(fd));
     if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
-    await svc.addInteraction(parsed.data, user.id);
+    const made = await addActivity(parsed.data, user.id);
     const { clientId, type, stage } = parsed.data;
-    await audit({ type: "user", id: user.id }, stage ? "client.stage" : "interaction.create", { type: "client", id: clientId }, { type, ...(stage && { status: stage }) }, await ipHash());
+    await audit({ type: "user", id: user.id }, stage ? "client.stage" : "interaction.create", { type: "client", id: clientId }, { type, ...(stage && { status: stage }), ...(made && { quotes: made.ids.length }) }, await ipHash());
     revalidatePath("/admin", "layout");
-    return { ok: true };
+    return made ? { ok: true, data: { quotes: JSON.stringify(made.list), message: made.message, phone: made.phone ?? "" } } : { ok: true };
   } catch (e) {
     return fail(e);
   }

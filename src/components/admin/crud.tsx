@@ -134,13 +134,21 @@ export function FormDialog(p: FormDialogProps) {
   );
 }
 
-export function FormDialogBody({ action, id, title, submit = "Guardar cambios", children, onClose }: FormDialogProps & { onClose: () => void }) {
+type BodyProps = FormDialogProps & {
+  onClose: () => void;
+  /** Qué mostrar después de guardar. Si no devuelve nada, la ventana se cierra. */
+  done?: (r: FormState) => { title: string; body: React.ReactNode } | null;
+};
+
+export function FormDialogBody({ action, id, title, submit = "Guardar cambios", children, onClose, done }: BodyProps) {
   const [state, run] = useActionState<FormState, FormData>(async (prev, fd) => {
     const r = await action(prev, fd);
-    if (r.ok) onClose();
+    if (r.ok && !done?.(r)) onClose();
     return r;
   }, {});
   const errors = Object.values(state.fields ?? {});
+  const after = state.ok ? done?.(state) : null;
+  if (after) return <Modal title={after.title} onClose={onClose}>{after.body}</Modal>;
   return (
     <Modal title={title} onClose={onClose}>
       <form action={run} onReset={keepValues}>

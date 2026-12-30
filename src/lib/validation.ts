@@ -207,6 +207,23 @@ const zeroPesos = pesos.optional().transform((v) => v ?? 0);
 const bpsField = z.number().int().min(0).max(10_000);
 const saleStatus = z.enum(["cotizada", "reservada", "pagada", "entregada", "cancelada"]);
 
+const saleItems = z.preprocess(
+  jsonField,
+  z
+    .array(
+      z.object({
+        animalId: z.string().uuid("Seleccione el animal o producto"),
+        quantity: optInt.optional().transform((v) => v ?? 1).pipe(z.number().int().min(1, "Mínimo 1")),
+        priceCop: pesos.pipe(z.number("Escriba el precio")),
+        ivaKind: z.enum(["exento", "excluido", "gravado"]).optional(),
+        ivaBps: bpsField.optional(),
+      }),
+      "Agregue al menos un animal o producto",
+    )
+    .min(1, "Agregue al menos un animal o producto")
+    .max(200, "Máximo 200 por venta"),
+);
+
 export const saleInput = z.preprocess(
   (v) => {
     // La API acepta también un solo producto con animalId, quantity y priceCop.
@@ -216,22 +233,7 @@ export const saleInput = z.preprocess(
   },
   z.object({
     clientId: z.string("Seleccione un cliente").uuid("Seleccione un cliente"),
-    items: z.preprocess(
-      jsonField,
-      z
-        .array(
-          z.object({
-            animalId: z.string().uuid("Seleccione el animal o producto"),
-            quantity: optInt.optional().transform((v) => v ?? 1).pipe(z.number().int().min(1, "Mínimo 1")),
-            priceCop: pesos.pipe(z.number("Escriba el precio")),
-            ivaKind: z.enum(["exento", "excluido", "gravado"]).optional(),
-            ivaBps: bpsField.optional(),
-          }),
-          "Agregue al menos un animal o producto",
-        )
-        .min(1, "Agregue al menos un animal o producto")
-        .max(200, "Máximo 200 por venta"),
-    ),
+    items: saleItems,
     discountCop: zeroPesos,
     freightCop: zeroPesos,
     /** Tarifas de retención de esta venta. Si no se envían, se usan las de Configuración. */
@@ -302,8 +304,26 @@ const activityFields = z.object({
 });
 const taskHasDate = (d: { type: string; nextFollowUp: string | null }) => d.type !== "tarea" || d.nextFollowUp !== null;
 const needsDate = { path: ["nextFollowUp"], message: "Elija para cuándo es la tarea" };
-/** Actividad con un cliente. Con `stage`, además lo cambia de etapa. */
-export const interactionInput = activityFields.extend({ clientId: z.string().uuid(), stage: z.enum(clientStageKeys).optional() }).refine(taskHasDate, needsDate);
+/** Actividad con un cliente. Con `stage`, además lo cambia de etapa; con `quotes`, le prepara esas cotizaciones. */
+export const interactionInput = z
+  .preprocess(
+    (v) => {
+      if (!v || typeof v !== "object") return v;
+      const o = v as Record<string, unknown>;
+      const quotes = jsonField(o.quotes);
+      // Con cotizaciones, contar qué se hizo es opcional.
+      const n = Array.isArray(quotes) ? quotes.length : 0;
+      const summary = n && !String(o.summary ?? "").trim() ? (n === 1 ? "Se preparó una cotización." : `Se prepararon ${n} cotizaciones.`) : o.summary;
+      return { ...o, quotes, summary };
+    },
+    activityFields.extend({
+      clientId: z.string().uuid(),
+      stage: z.enum(clientStageKeys).optional(),
+      quotes: z.array(z.object({ items: saleItems, discountCop: zeroPesos, notes: optText(2000) })).max(10, "Máximo 10 cotizaciones a la vez").optional(),
+      validUntil: optDate.optional(),
+    }),
+  )
+  .refine(taskHasDate, needsDate);
 export const interactionEdit = activityFields.refine(taskHasDate, needsDate);
 
 export const inquiryInput = z.object({

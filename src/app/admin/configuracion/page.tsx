@@ -6,6 +6,7 @@ import { DeleteButton, FormDialog } from "@/components/admin/crud";
 import { ApiKeyForm, ScopeFields } from "@/components/admin/api-key-form";
 import { SiteForm } from "@/components/admin/site-form";
 import { FiscalForm } from "@/components/admin/fiscal-form";
+import { PasswordInput } from "@/components/admin/password-input";
 import { UserForm } from "@/components/admin/user-form";
 import { deleteApiKeyAction, deleteUserAction, revokeApiKeyAction, setUserStatusAction, updateApiKeyAction, updateUserAction } from "@/app/admin/actions";
 import { db, t } from "@/db";
@@ -86,7 +87,7 @@ async function System({ me, tab }: { me: { id: string }; tab: Exclude<Tab, "siti
                       <select name="role" defaultValue={u.role} className="field">{Object.entries(labels.role).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                     </label>
                   )}
-                  <label className="block"><span className="label">Contraseña nueva (opcional)</span><input name="password" type="password" className="field" placeholder="Déjela vacía para no cambiarla" autoComplete="new-password" /></label>
+                  <label className="block"><span className="label">Contraseña nueva (opcional)</span><PasswordInput placeholder="Déjela vacía para no cambiarla" /></label>
                   <p className="text-xs leading-relaxed text-mist">Mínimo 12 caracteres, con mayúscula, minúscula y número. Al cambiarla se cierran las sesiones que estén abiertas.</p>
                 </FormDialog>
                 {u.id !== me.id && <DeleteButton action={deleteUserAction} id={u.id} name={u.name} detail="Ya no podrá ingresar al CRM. Lo que registró se conserva. No se puede deshacer." />}

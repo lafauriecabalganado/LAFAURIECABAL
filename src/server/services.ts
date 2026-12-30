@@ -6,13 +6,13 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
 import { rows } from "./analytics";
-import { clientStageKeys, type Board, type BoardCard } from "@/lib/client-stages";
-import { slugify } from "@/lib/format";
+import { clientStageKeys, type Board, type BoardCard, type ClientStage } from "@/lib/client-stages";
+import { slugify, todayBogota } from "@/lib/format";
 import type { Registry } from "@/lib/registry";
 import { serviceOptions } from "@/lib/offer";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
-import type { breedInput, interactionInput, interactionEdit, inquiryInput, manualInquiryInput } from "@/lib/validation";
+import type { breedInput, interactionEdit, inquiryInput, manualInquiryInput } from "@/lib/validation";
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
 
@@ -294,14 +294,15 @@ export async function clientBoard(q?: string, perStage = 40): Promise<Board> {
       ${term ? sql`where c.full_name ilike ${term} or c.email ilike ${term} or c.doc_number ilike ${term} or c.farm_name ilike ${term} or c.city ilike ${term} or c.phone ilike ${term}` : sql``}
     )
     select r.id, r.full_name as name, r.status::text as stage, r.farm_name as farm, coalesce(r.city, r.department) as place, r.phone, r.total,
-      coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.due::text as "followUp"
+      coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.due::text as "followUp", coalesce(o.n, 0)::int as quotes
     from ranked r
     left join lateral (select count(*) as n, sum(subtotal_cop) as spent from sales where client_id = r.id and status in ('pagada', 'entregada')) s on true
     left join lateral (select min(next_follow_up) as due from interactions where client_id = r.id and follow_up_done_at is null) i on true
+    left join lateral (select count(*) as n from sales where client_id = r.id and status = 'cotizada' and (valid_until is null or valid_until >= ${todayBogota()})) o on true
     where r.n <= ${perStage}
     order by r.n`);
   const totals = Object.fromEntries(clientStageKeys.map((k) => [k, found.find((c) => c.stage === k)?.total ?? 0])) as Board["totals"];
-  const cards = found.map(({ id, name, stage, farm, place, phone, purchases, spent, followUp }) => ({ id, name, stage, farm, place, phone, purchases, spent, followUp }));
+  const cards = found.map(({ id, name, stage, farm, place, phone, purchases, spent, followUp, quotes }) => ({ id, name, stage, farm, place, phone, purchases, spent, followUp, quotes }));
   return { cards, totals };
 }
 
@@ -348,15 +349,14 @@ export async function deleteClient(id: string) {
 }
 
 /** Anota una actividad y, si trae etapa, pasa al cliente a ella: las dos cosas o ninguna. */
-export async function addInteraction({ stage, ...data }: z.infer<typeof interactionInput>, userId: string) {
-  return db.transaction(async (tx) => {
-    const [client] = await tx.select({ status: t.clients.status }).from(t.clients).where(eq(t.clients.id, data.clientId)).for("update");
-    if (!client) throw new Error("Este cliente ya no existe.");
-    const moved = stage && stage !== client.status ? { fromStage: client.status, toStage: stage } : {};
-    const [row] = await tx.insert(t.interactions).values({ ...data, ...moved, userId }).returning();
-    await tx.update(t.clients).set({ updatedAt: new Date(), ...(stage && { status: stage }) }).where(eq(t.clients.id, data.clientId));
-    return row;
-  });
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export async function addInteraction(tx: Tx, { stage, ...data }: typeof t.interactions.$inferInsert & { stage?: ClientStage }) {
+  const [client] = await tx.select({ status: t.clients.status }).from(t.clients).where(eq(t.clients.id, data.clientId)).for("update");
+  if (!client) throw new Error("Este cliente ya no existe.");
+  const moved = stage && stage !== client.status ? { fromStage: client.status, toStage: stage } : {};
+  const [row] = await tx.insert(t.interactions).values({ ...data, ...moved }).returning();
+  await tx.update(t.clients).set({ updatedAt: new Date(), ...(stage && { status: stage }) }).where(eq(t.clients.id, data.clientId));
+  return row;
 }
 
 export async function updateInteraction(id: string, data: z.infer<typeof interactionEdit>) {

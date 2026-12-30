@@ -10,6 +10,7 @@ import { Badge, Empty, PageHeader, Section } from "@/components/admin/ui";
 import { clientStageKeys } from "@/lib/client-stages";
 import { formatCop, labels, todayBogota } from "@/lib/format";
 import { clientBoard, countDueTasks, listClients, listTasks } from "@/server/services";
+import { quoteOptions } from "@/server/quotes";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Clientes" };
@@ -24,11 +25,12 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
   const status = clientStageKeys.find((k) => k === sp.estado);
   const views = [["tablero", "Tablero", Columns3], ["lista", "Lista", List], ["tareas", "Tareas", CalendarCheck2]] as const;
   const viewHref = (v: string) => `/admin/clientes?${new URLSearchParams({ ...(v !== "tablero" && { vista: v }), ...(q && { q }) })}`;
-  const [due, board, r, tasks] = await Promise.all([
+  const [due, board, r, tasks, options] = await Promise.all([
     countDueTasks(today),
     view === "tablero" ? clientBoard(q) : null,
     asList ? listClients({ q, status, page: Number(sp.pagina) || 1 }) : null,
     view === "tareas" ? listTasks(q) : null,
+    view === "tablero" && hasRole(user, "vendedor") ? quoteOptions() : null,
   ]);
   const total = r ? r.total : board ? Object.values(board.totals).reduce((a, n) => a + n, 0) : 0;
   const plural = (n: number, one: string, many: string) => `${n.toLocaleString("es-CO")} ${n === 1 ? one : many}`;
@@ -67,7 +69,7 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
         </select>}
         <button className="btn btn-ghost">Buscar</button>
       </form>
-      {board && <ClientBoard board={board} canMove={hasRole(user, "vendedor")} canDelete={hasRole(user, "admin")} today={today} q={q} />}
+      {board && <ClientBoard board={board} canMove={hasRole(user, "vendedor")} canDelete={hasRole(user, "admin")} today={today} q={q} options={options} />}
       {groups && (groups.length ? (
         <div className="space-y-4">
           {groups.map(([title, list]) => <Section key={title} title={`${title} (${list.length})`}><TaskList tasks={list} today={today} canEdit={hasRole(user, "vendedor")} /></Section>)}

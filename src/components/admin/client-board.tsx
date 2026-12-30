@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useOptimistic, useState } from "react";
 import clsx from "clsx";
-import { ArrowRightLeft, CalendarClock, MessageCircle } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, MessageCircle, Receipt } from "lucide-react";
 import {
   closestCorners, DndContext, DragOverlay, MouseSensor, pointerWithin, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent,
 } from "@dnd-kit/core";
@@ -10,7 +10,9 @@ import { deleteClientAction } from "@/app/admin/actions";
 import { clientStageKeys, clientStages, type Board, type BoardCard, type ClientStage } from "@/lib/client-stages";
 import { formatDate, shortCop } from "@/lib/format";
 import { intlPhone } from "@/lib/ranchers";
+import type { QuoteOptions } from "@/server/quotes";
 import { RowActions } from "./crud";
+import { QuoteDialog } from "./quote-dialog";
 import { StageDialog } from "./stage-change";
 
 const dot: Record<ClientStage, string> = { prospecto: "bg-gold", contactado: "bg-sky-300", negociacion: "bg-warn", activo: "bg-ok", inactivo: "bg-dim" };
@@ -23,9 +25,10 @@ const collision: CollisionDetection = (args) => { const hit = pointerWithin(args
 /** Pone la tarjeta de primera en su nueva columna. */
 const place = (list: BoardCard[], m: { card: BoardCard; stage: ClientStage }) => [{ ...m.card, stage: m.stage }, ...list.filter((c) => c.id !== m.card.id)];
 
-type Props = { board: Board; canMove: boolean; canDelete: boolean; today: string; q?: string };
+type Props = { board: Board; canMove: boolean; canDelete: boolean; today: string; q?: string; options?: QuoteOptions | null };
 
-export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
+export function ClientBoard({ board, canMove, canDelete, today, q, options }: Props) {
+  const [quoting, setQuoting] = useState<BoardCard | null>(null);
   const [saved, applyMove] = useOptimistic(board.cards, place);
   // Mientras se escribe qué se hizo, la tarjeta ya se ve en su nueva columna; al cancelar vuelve.
   const [moving, setMoving] = useState<{ card: BoardCard; stage: ClientStage } | null>(null);
@@ -66,7 +69,7 @@ export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
             const total = board.totals[stage] - board.cards.filter((c) => c.stage === stage).length + list.length;
             return (
               <Column key={stage} stage={stage} total={total} active={Boolean(dragging)}>
-                {list.map((c) => <Card key={c.id} card={c} canMove={canMove} canDelete={canDelete} today={today} onMove={move} />)}
+                {list.map((c) => <Card key={c.id} card={c} canMove={canMove} canDelete={canDelete} today={today} onMove={move} onQuote={options ? setQuoting : undefined} />)}
                 {!list.length && <p className="rounded-2xl border border-dashed border-line px-4 py-8 text-center text-xs text-dim">{q ? "Sin resultados aquí" : empty[stage]}</p>}
                 {total > list.length && (
                   <Link href={`/admin/clientes?${new URLSearchParams({ vista: "lista", estado: stage, ...(q && { q }) })}`} className="block rounded-xl py-3 text-center text-xs text-gold hover:underline">Ver los {total.toLocaleString("es-CO")}</Link>
@@ -79,7 +82,8 @@ export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
           {dragging && <article className="card rotate-2 cursor-grabbing !border-gold/60 !bg-coal p-3.5 shadow-2xl"><Summary card={dragging} today={today} /></article>}
         </DragOverlay>
       </DndContext>
-      {moving && <StageDialog client={moving.card} stage={moving.stage} onClose={() => setMoving(null)} onSave={() => applyMove(moving)} />}
+      {moving && <StageDialog client={moving.card} stage={moving.stage} options={options} onClose={() => setMoving(null)} onSave={() => applyMove(moving)} />}
+      {quoting && options && <QuoteDialog client={quoting} stage={quoting.stage} options={options} onClose={() => setQuoting(null)} />}
     </>
   );
 }
@@ -112,6 +116,7 @@ function Summary({ card: c, today }: { card: BoardCard; today: string }) {
       <span className="line-clamp-2 text-sm leading-snug font-medium">{c.name}</span>
       <span className="mt-1 block truncate text-xs text-mist">{[c.farm, c.place].filter(Boolean).join(" · ") || c.phone || "Sin datos de finca"}</span>
       {c.purchases > 0 && <span className="mt-2 block text-xs font-semibold text-gold tabular-nums">{shortCop(c.spent)} en {c.purchases} {c.purchases === 1 ? "compra" : "compras"}</span>}
+      {c.quotes > 0 && <span className="mt-2 flex items-center gap-1.5 text-xs text-gold"><Receipt className="h-3.5 w-3.5 shrink-0" /> {c.quotes} {c.quotes === 1 ? "cotización" : "cotizaciones"}</span>}
       {c.followUp && <span className={clsx("mt-2 flex items-center gap-1.5 text-xs", late ? "text-warn" : "text-mist")}><CalendarClock className="h-3.5 w-3.5 shrink-0" /> {late ? "Llamar: " : "Seguimiento: "}{formatDate(c.followUp)}</span>}
     </>
   );
@@ -119,7 +124,7 @@ function Summary({ card: c, today }: { card: BoardCard; today: string }) {
 
 const icon = "relative grid h-11 w-11 place-items-center rounded-xl text-mist transition-colors hover:bg-white/[0.07] hover:text-gold md:h-9 md:w-9";
 
-function Card({ card: c, canMove, canDelete, today, onMove }: { card: BoardCard; canMove: boolean; canDelete: boolean; today: string; onMove: (id: string, stage: ClientStage) => void }) {
+function Card({ card: c, canMove, canDelete, today, onMove, onQuote }: { card: BoardCard; canMove: boolean; canDelete: boolean; today: string; onMove: (id: string, stage: ClientStage) => void; onQuote?: (card: BoardCard) => void }) {
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: c.id, disabled: !canMove });
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
@@ -135,6 +140,7 @@ function Card({ card: c, canMove, canDelete, today, onMove }: { card: BoardCard;
             </select>
           </label>
         )}
+        {onQuote && <button type="button" onClick={() => onQuote(c)} title="Cotizar" aria-label={`Cotizar a ${c.name}`} className={icon}><Receipt className="h-4 w-4" strokeWidth={1.7} /></button>}
         {c.phone && <a href={`https://wa.me/${intlPhone(c.phone)}`} target="_blank" rel="noopener noreferrer" title="WhatsApp" aria-label={`WhatsApp a ${c.name}`} className={icon}><MessageCircle className="h-4 w-4" strokeWidth={1.7} /></a>}
         <RowActions
           compact

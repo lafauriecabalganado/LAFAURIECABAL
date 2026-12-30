@@ -3,5 +3,5 @@ export const clientStages = { prospecto: "Prospecto", contactado: "Contactado", 
 export type ClientStage = keyof typeof clientStages;
 export const clientStageKeys = Object.keys(clientStages) as [ClientStage, ...ClientStage[]];
 
-export type BoardCard = { id: string; name: string; stage: ClientStage; farm: string | null; place: string | null; phone: string | null; purchases: number; spent: number; followUp: string | null };
+export type BoardCard = { id: string; name: string; stage: ClientStage; farm: string | null; place: string | null; phone: string | null; purchases: number; spent: number; followUp: string | null; /** Cotizaciones vigentes. */ quotes: number };
 export type Board = { cards: BoardCard[]; totals: Record<ClientStage, number> };

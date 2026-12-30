@@ -3,9 +3,12 @@ import { useState } from "react";
 import clsx from "clsx";
 import { addInteractionAction, type FormState } from "@/app/admin/actions";
 import { clientStageKeys, clientStages, type ClientStage } from "@/lib/client-stages";
+import type { QuoteOptions } from "@/server/quotes";
 import { FormDialogBody } from "./crud";
 import type { ActivityType } from "./activity-icon";
 import { InteractionFields } from "./interaction-form";
+import { quotesReady } from "./quote-dialog";
+import { QuoteFields } from "./quote-fields";
 
 const hints: Record<ClientStage, { start: ActivityType; placeholder: string }> = {
   prospecto: { start: "nota", placeholder: "Ej.: volvió a escribir y hay que retomarlo" },
@@ -15,26 +18,28 @@ const hints: Record<ClientStage, { start: ActivityType; placeholder: string }> =
   inactivo: { start: "nota", placeholder: "Ej.: ya compró en otra parte; retomar en seis meses" },
 };
 
-type Props = { client: { id: string; name: string }; stage: ClientStage; onClose: () => void; onSave?: () => void };
+type Props = { client: { id: string; name: string }; stage: ClientStage; options?: QuoteOptions | null; onClose: () => void; onSave?: () => void };
 
 /** Al pasar un cliente de etapa se anota qué se hizo. Si se cancela, no cambia nada. */
-export function StageDialog({ client, stage, onClose, onSave }: Props) {
+export function StageDialog({ client, stage, options, onClose, onSave }: Props) {
+  const [quotes, setQuotes] = useState(0);
   const save = async (prev: FormState, fd: FormData): Promise<FormState> => {
     onSave?.();
     return addInteractionAction(prev, fd).catch(() => ({ error: "No se pudo guardar. Revise su conexión e intente de nuevo." }));
   };
   return (
-    <FormDialogBody action={save} title={`Pasar a ${clientStages[stage]}`} submit="Guardar y pasar" onClose={onClose}>
+    <FormDialogBody action={save} title={`Pasar a ${clientStages[stage]}`} submit="Guardar y pasar" onClose={onClose} done={quotesReady(client.id)}>
       <p className="-mt-3 text-sm text-mist">{client.name}</p>
       <input type="hidden" name="clientId" value={client.id} />
       <input type="hidden" name="stage" value={stage} />
-      <InteractionFields noTask {...hints[stage]} />
+      <InteractionFields noTask optional={quotes > 0} {...hints[stage]} />
+      {options && stage !== "inactivo" && <QuoteFields options={options} onCount={setQuotes} />}
     </FormDialogBody>
   );
 }
 
 /** Camino del cliente por las etapas. Tocar una lo pasa a ella. */
-export function StagePath({ client, stage, canMove }: { client: { id: string; name: string }; stage: ClientStage; canMove: boolean }) {
+export function StagePath({ client, stage, canMove, options }: { client: { id: string; name: string }; stage: ClientStage; canMove: boolean; options?: QuoteOptions | null }) {
   const [to, setTo] = useState<ClientStage | null>(null);
   const at = clientStageKeys.indexOf(stage);
   return (
@@ -53,7 +58,7 @@ export function StagePath({ client, stage, canMove }: { client: { id: string; na
           );
         })}
       </ol>
-      {to && <StageDialog client={client} stage={to} onClose={() => setTo(null)} />}
+      {to && <StageDialog client={client} stage={to} options={options} onClose={() => setTo(null)} />}
     </>
   );
 }

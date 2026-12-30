@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, inArray, ne, sql, type SQL } from "drizzle-o
 import type { z } from "zod";
 import { db, t } from "@/db";
 import type { Sale } from "@/db/schema";
+import type { Fiscal } from "@/lib/fiscal";
 import { todayBogota } from "@/lib/format";
 import { missingDocs, type DocContext } from "@/lib/sale-docs";
 import { computeSale, isLive, taxDefaults, type SaleTax } from "@/lib/tax";
@@ -110,6 +111,11 @@ export async function getSale(id: string) {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
   const [s, { seller }] = await Promise.all([findOne(id), getFiscal()]);
   return s ? enrich(s, seller.invoicing) : null;
+}
+
+/** Cotizaciones abiertas de un cliente, de la primera a la última. */
+export async function clientQuotes(clientId: string) {
+  return (await load(and(eq(t.sales.clientId, clientId), eq(t.sales.status, "cotizada")))).sort((a, b) => a.number - b.number);
 }
 
 export async function salesSummary() {
@@ -227,49 +233,52 @@ async function locked(tx: Tx, id: string) {
 }
 
 export async function saveSale(input: z.infer<typeof saleInput>, userId: string | null, id?: string) {
-  const { rules, seller } = await getFiscal();
-  return db.transaction(async (tx) => {
-    const { commissionPct, items, tax: sent, ...data } = input;
-    const prev = id ? await locked(tx, id) : null;
-    const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true, type: true, farmName: true, city: true, department: true } });
-    if (!client) throw new Error("Cliente no encontrado.");
-    const animals = new Map((await tx.select({ id: t.animals.id, name: t.animals.name, type: t.animals.productType }).from(t.animals).where(inArray(t.animals.id, items.map((i) => i.animalId)))).map((a) => [a.id, a]));
-    if (animals.size !== items.length) throw new Error(new Set(items.map((i) => i.animalId)).size < items.length ? "Hay un animal o producto repetido. Déjelo una sola vez." : "Uno de los animales o productos ya no existe.");
-    const lines = items.map((i) => {
-      const a = animals.get(i.animalId)!;
-      if (isLive(a.type) && i.quantity !== 1) throw new Error(`${a.name} es un solo animal: la cantidad debe ser 1.`);
-      const base = rules.iva[a.type];
-      const ivaKind = i.ivaKind ?? base.kind;
-      return { ...i, type: a.type, ivaKind, ivaBps: ivaKind === "gravado" ? (i.ivaBps ?? (base.bps || 1900)) : 0 };
-    });
-    const tax: SaleTax = { ...taxDefaults(rules, client.type === "empresa" && seller.regime !== "simple"), ...prev?.sale.tax, ...sent };
-    const gross = lines.reduce((a, l) => a + l.quantity * l.priceCop, 0);
-    if (data.discountCop > gross) throw new Error("El descuento no puede ser mayor que el valor de los productos.");
-    const m = computeSale({ items: lines, discountCop: data.discountCop, freightCop: data.freightCop, date: data.saleDate, tax, rules });
+  const fiscal = await getFiscal();
+  return db.transaction((tx) => writeSale(tx, fiscal, input, userId, id));
+}
 
-    // Comisionista: el elegido; si no se indicó, el de la venta anterior o el que trajo al cliente.
-    const agentId = (data.agentId !== undefined ? data.agentId : prev ? prev.sale.agentId : client.agentId) ?? null;
-    if (prev) {
-      const commission = await tx.query.commissions.findFirst({ where: eq(t.commissions.saleId, prev.sale.id), columns: { status: true } });
-      if (commission?.status === "pagada" && (agentId !== prev.sale.agentId || m.subtotal !== prev.sale.subtotalCop)) {
-        throw new Error("La comisión de esta venta ya se pagó. Para cambiar el valor o el comisionista, primero deshaga ese pago en Comisionistas.");
-      }
-    }
-    const values = { ...data, status: data.status ?? prev?.sale.status ?? "cotizada", agentId, tax, subtotalCop: m.subtotal, ivaCop: m.iva, totalCop: m.total, withheldCop: m.withheld };
-    let row: Sale;
-    if (prev) {
-      [row] = await tx.update(t.sales).set(values).where(eq(t.sales.id, prev.sale.id)).returning();
-      await tx.delete(t.saleItems).where(eq(t.saleItems.saleId, row.id));
-    } else {
-      const place = (city?: string | null, department?: string | null) => [city, department].filter(Boolean).join(", ") || undefined;
-      const transport = lines.some((l) => isLive(l.type))
-        ? { originFarm: seller.farm || undefined, originRspp: seller.rspp || undefined, originPlace: place(seller.municipality, seller.department), destFarm: client.farmName ?? undefined, destPlace: place(client.city, client.department) }
-        : {};
-      [row] = await tx.insert(t.sales).values({ ...values, transport, createdBy: userId }).returning();
-    }
-    await tx.insert(t.saleItems).values(lines.map((l, position) => ({ saleId: row.id, animalId: l.animalId, position, quantity: l.quantity, priceCop: l.priceCop, ivaKind: l.ivaKind, ivaBps: l.ivaBps })));
-    return settle(tx, row, prev && { status: prev.sale.status, lines: prev.lines }, lines, userId, { pct: commissionPct });
+/** Guarda la venta dentro de una transacción ya abierta. */
+export async function writeSale(tx: Tx, { rules, seller }: Fiscal, input: z.infer<typeof saleInput>, userId: string | null, id?: string) {
+  const { commissionPct, items, tax: sent, ...data } = input;
+  const prev = id ? await locked(tx, id) : null;
+  const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true, type: true, farmName: true, city: true, department: true } });
+  if (!client) throw new Error("Cliente no encontrado.");
+  const animals = new Map((await tx.select({ id: t.animals.id, name: t.animals.name, type: t.animals.productType }).from(t.animals).where(inArray(t.animals.id, items.map((i) => i.animalId)))).map((a) => [a.id, a]));
+  if (animals.size !== items.length) throw new Error(new Set(items.map((i) => i.animalId)).size < items.length ? "Hay un animal o producto repetido. Déjelo una sola vez." : "Uno de los animales o productos ya no existe.");
+  const lines = items.map((i) => {
+    const a = animals.get(i.animalId)!;
+    if (isLive(a.type) && i.quantity !== 1) throw new Error(`${a.name} es un solo animal: la cantidad debe ser 1.`);
+    const base = rules.iva[a.type];
+    const ivaKind = i.ivaKind ?? base.kind;
+    return { ...i, type: a.type, ivaKind, ivaBps: ivaKind === "gravado" ? (i.ivaBps ?? (base.bps || 1900)) : 0 };
   });
+  const tax: SaleTax = { ...taxDefaults(rules, client.type === "empresa" && seller.regime !== "simple"), ...prev?.sale.tax, ...sent };
+  const gross = lines.reduce((a, l) => a + l.quantity * l.priceCop, 0);
+  if (data.discountCop > gross) throw new Error("El descuento no puede ser mayor que el valor de los productos.");
+  const m = computeSale({ items: lines, discountCop: data.discountCop, freightCop: data.freightCop, date: data.saleDate, tax, rules });
+
+  // Comisionista: el elegido; si no se indicó, el de la venta anterior o el que trajo al cliente.
+  const agentId = (data.agentId !== undefined ? data.agentId : prev ? prev.sale.agentId : client.agentId) ?? null;
+  if (prev) {
+    const commission = await tx.query.commissions.findFirst({ where: eq(t.commissions.saleId, prev.sale.id), columns: { status: true } });
+    if (commission?.status === "pagada" && (agentId !== prev.sale.agentId || m.subtotal !== prev.sale.subtotalCop)) {
+      throw new Error("La comisión de esta venta ya se pagó. Para cambiar el valor o el comisionista, primero deshaga ese pago en Comisionistas.");
+    }
+  }
+  const values = { ...data, status: data.status ?? prev?.sale.status ?? "cotizada", agentId, tax, subtotalCop: m.subtotal, ivaCop: m.iva, totalCop: m.total, withheldCop: m.withheld };
+  let row: Sale;
+  if (prev) {
+    [row] = await tx.update(t.sales).set(values).where(eq(t.sales.id, prev.sale.id)).returning();
+    await tx.delete(t.saleItems).where(eq(t.saleItems.saleId, row.id));
+  } else {
+    const place = (city?: string | null, department?: string | null) => [city, department].filter(Boolean).join(", ") || undefined;
+    const transport = lines.some((l) => isLive(l.type))
+      ? { originFarm: seller.farm || undefined, originRspp: seller.rspp || undefined, originPlace: place(seller.municipality, seller.department), destFarm: client.farmName ?? undefined, destPlace: place(client.city, client.department) }
+      : {};
+    [row] = await tx.insert(t.sales).values({ ...values, transport, createdBy: userId }).returning();
+  }
+  await tx.insert(t.saleItems).values(lines.map((l, position) => ({ saleId: row.id, animalId: l.animalId, position, quantity: l.quantity, priceCop: l.priceCop, ivaKind: l.ivaKind, ivaBps: l.ivaBps })));
+  return settle(tx, row, prev && { status: prev.sale.status, lines: prev.lines }, lines, userId, { pct: commissionPct });
 }
 
 export async function setSaleStatus({ id, status, ...payment }: z.infer<typeof saleStatusInput>, userId: string) {

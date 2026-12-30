@@ -16,10 +16,12 @@ type FieldsProps = {
   placeholder?: string;
   /** Una tarea es algo por hacer: no sirve para contar qué se hizo. */
   noTask?: boolean;
+  /** Con cotizaciones, contar qué se hizo es opcional. */
+  optional?: boolean;
 };
 
 /** Qué se hizo y qué sigue: los mismos campos al anotar, al corregir y al cambiar de etapa. */
-export function InteractionFields({ value, start = "nota", placeholder, noTask }: FieldsProps) {
+export function InteractionFields({ value, start = "nota", placeholder, noTask, optional }: FieldsProps) {
   const [type, setType] = useState<ActivityType>(value?.type ?? start);
   const task = type === "tarea";
   return (
@@ -36,8 +38,8 @@ export function InteractionFields({ value, start = "nota", placeholder, noTask }
         })}
       </div>
       <label className="block">
-        <span className="label">{task ? "¿Qué hay que hacer?" : "¿Qué se hizo?"}</span>
-        <textarea name="summary" defaultValue={value?.summary} className="field !min-h-24" maxLength={2000} placeholder={task ? "Ej.: enviarle fotos de las novillas" : (placeholder ?? "Ej.: preguntó por toros Brahman y pidió precios")} required />
+        <span className="label">{task ? "¿Qué hay que hacer?" : optional ? "¿Qué se hizo? (opcional)" : "¿Qué se hizo?"}</span>
+        <textarea name="summary" defaultValue={value?.summary} className="field !min-h-24" maxLength={2000} placeholder={task ? "Ej.: enviarle fotos de las novillas" : (placeholder ?? "Ej.: preguntó por toros Brahman y pidió precios")} required={!optional} />
       </label>
       <div className={clsx("grid gap-3", !task && "sm:grid-cols-[1fr_170px]")}>
         {!task && (

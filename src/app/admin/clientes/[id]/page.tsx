@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import clsx from "clsx";
-import { Mail, MessageCircle, Pencil, Phone, Receipt, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Mail, MessageCircle, Pencil, Phone, Plus, Send, ShieldAlert, ShieldCheck } from "lucide-react";
 import { deleteClientAction } from "@/app/admin/actions";
 import { TaskList, Timeline } from "@/components/admin/activity";
 import { DeleteButton } from "@/components/admin/crud";
 import { InteractionForm } from "@/components/admin/interaction-form";
+import { QuoteButton } from "@/components/admin/quote-dialog";
 import { StagePath } from "@/components/admin/stage-change";
 import { Badge, PageHeader, Section } from "@/components/admin/ui";
 import { formatCop, formatDate, labels, todayBogota } from "@/lib/format";
 import { intlPhone } from "@/lib/ranchers";
 import { clientLinks, getClient } from "@/server/services";
 import { itemsLabel, saleNumber } from "@/lib/sale-docs";
+import { quoteOptions } from "@/server/quotes";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Cliente" };
@@ -33,6 +35,9 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
   const [c, links] = /^[0-9a-f-]{36}$/.test(id) ? await Promise.all([getClient(id), clientLinks(id)]) : [null, null];
   if (!c || !links) notFound();
   const seller = hasRole(user, "vendedor");
+  const options = seller ? await quoteOptions() : null;
+  const quotes = c.sales.filter((s) => s.status === "cotizada");
+  const bought = c.sales.filter((s) => s.status !== "cotizada");
   const paid = c.sales.filter((s) => s.status === "pagada" || s.status === "entregada");
   const total = paid.reduce((a, s) => a + s.subtotalCop, 0);
   const wa = intlPhone(c.phone);
@@ -52,14 +57,15 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
         action={
           seller && (
             <div className="flex flex-wrap items-center gap-2">
-              <Link href={`/admin/ventas/nueva?cliente=${c.id}`} className="btn btn-gold btn-sm"><Receipt className="h-4 w-4" /> Venta</Link>
+              {options && <QuoteButton client={{ id: c.id, name: c.fullName }} stage={c.status} options={options} />}
+              <Link href={`/admin/ventas/nueva?cliente=${c.id}`} className="btn btn-ghost btn-sm"><Plus className="h-4 w-4" /> Venta</Link>
               <Link href={`/admin/clientes/${c.id}/editar`} className="btn btn-ghost btn-sm"><Pencil className="h-4 w-4" /> Editar</Link>
               {hasRole(user, "admin") && <DeleteButton action={deleteClientAction} id={c.id} name={c.fullName} back="/admin/clientes" detail="Se borran sus datos de Clientes y todo su seguimiento. Si vino del Directorio, allí se conserva. Si tiene ventas no se puede borrar: páselo a Inactivo." />}
             </div>
           )
         }
       />
-      <StagePath client={{ id: c.id, name: c.fullName }} stage={c.status} canMove={seller} />
+      <StagePath client={{ id: c.id, name: c.fullName }} stage={c.status} canMove={seller} options={options} />
 
       {/* Datos · Actividad · Enlazado. En celular la actividad va primero. */}
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[270px_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[250px_minmax(0,1fr)_260px] xl:grid-rows-none">
@@ -109,23 +115,18 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
         </div>
 
         <div className="order-3 space-y-4 lg:order-none">
-          <Section title={`Compras (${c.sales.length})`} className="md:!p-5">
-            {c.sales.length ? (
+          {quotes.length > 0 && (
+            <Section title={`Cotizaciones (${quotes.length})`} className="md:!p-5">
+              <SaleRows list={quotes} />
+              {seller && <Link href={`/admin/clientes/${c.id}/cotizaciones`} className="btn btn-ghost btn-sm mt-3 w-full"><Send className="h-4 w-4" /> Enviar o imprimir</Link>}
+            </Section>
+          )}
+          <Section title={`Compras (${bought.length})`} className="md:!p-5">
+            {bought.length ? (
               <>
                 <p className="font-display text-2xl text-gold tabular-nums">{formatCop(total)}</p>
                 <p className="mb-2 text-xs text-mist">Compras cerradas, sin IVA ni flete</p>
-                <ul className="divide-y divide-line">
-                  {c.sales.map((s) => {
-                    const what = itemsLabel(s.items);
-                    return (
-                      <li key={s.id} className="py-3 text-sm">
-                        <Link href={`/admin/ventas/${s.id}`} className="block truncate hover:text-gold">{what}</Link>
-                        <span className="mt-1 flex items-center justify-between gap-2"><span className="font-semibold tabular-nums">{formatCop(s.totalCop)}</span><Badge value={s.status} label={labels.saleStatus[s.status]} /></span>
-                        <span className="text-xs text-dim">{saleNumber(s.number)} · {formatDate(s.saleDate)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <SaleRows list={bought} />
               </>
             ) : (
               <p className="text-sm text-mist">Aún no ha comprado.</p>
@@ -143,5 +144,21 @@ export default async function ClientDetail({ params, searchParams }: PageProps<"
         </div>
       </div>
     </>
+  );
+}
+
+type SaleRow = NonNullable<Awaited<ReturnType<typeof getClient>>>["sales"][number];
+function SaleRows({ list }: { list: SaleRow[] }) {
+  const today = todayBogota();
+  return (
+    <ul className="divide-y divide-line">
+      {list.map((s) => (
+        <li key={s.id} className="py-3 text-sm first:pt-0">
+          <Link href={`/admin/ventas/${s.id}`} className="block truncate hover:text-gold">{itemsLabel(s.items)}</Link>
+          <span className="mt-1 flex items-center justify-between gap-2"><span className="font-semibold tabular-nums">{formatCop(s.totalCop)}</span>{s.status !== "cotizada" ? <Badge value={s.status} label={labels.saleStatus[s.status]} /> : s.validUntil && <span className={s.validUntil < today ? "text-xs text-warn" : "text-xs text-mist"}>{s.validUntil < today ? "Venció" : "Vale hasta"} {formatDate(s.validUntil)}</span>}</span>
+          <span className="text-xs text-dim">{saleNumber(s.number)} · {formatDate(s.saleDate)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
