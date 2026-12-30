@@ -22,15 +22,17 @@ export default async function Ventas({ searchParams }: PageProps<"/admin/ventas"
   const href = (over: Partial<typeof f>) => { const q = saleQuery({ ...f, ...over }); return q ? `/admin/ventas?${q}` : "/admin/ventas"; };
   const filtered = !!(f.q || f.from || f.to || f.status || f.view);
   const none = !filtered && !r.total;
+  const quotes = f.status === "cotizada";
+  const debts = f.view === "saldo" || f.view === "vencidas";
   return (
     <>
       <PageHeader
-        title="Ventas"
-        subtitle="Cotizaciones, pagos, impuestos y documentos."
+        title={quotes ? "Cotizaciones" : debts ? "Por cobrar" : "Ventas"}
+        subtitle={quotes ? "Lo que ha ofrecido y todavía no se cierra." : debts ? "Ventas con saldo pendiente." : "Cotizaciones, pagos, impuestos y documentos."}
         action={
           <div className="flex gap-2">
-            {canEdit && !none && <a href={`/admin/ventas/exportar?${saleQuery(f)}`} className="btn btn-ghost btn-sm"><Download className="h-4 w-4" /> Para el contador</a>}
-            {canEdit && <Link href="/admin/ventas/nueva" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nueva venta</Link>}
+            {canEdit && !none && !quotes && <a href={`/admin/ventas/exportar?${saleQuery(f)}`} className="btn btn-ghost btn-sm"><Download className="h-4 w-4" /> Para el contador</a>}
+            {canEdit && <Link href="/admin/ventas/nueva" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> {quotes ? "Nueva cotización" : "Nueva venta"}</Link>}
           </div>
         }
       />

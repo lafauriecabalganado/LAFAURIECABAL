@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ExternalLink, FileText } from "lucide-react";
 import { AnimalForm } from "@/components/admin/animal-form";
+import { AnimalHistory } from "@/components/admin/animal-history";
 import { PageHeader } from "@/components/admin/ui";
 import { DeleteButton } from "@/components/admin/crud";
 import { deleteAnimalAction } from "@/app/admin/actions";
@@ -26,12 +27,13 @@ export default async function EditAnimal({ params }: PageProps<"/admin/bovinos/[
             <Link href={`/admin/bovinos/${animal.id}/ficha`} className="btn btn-gold btn-sm"><FileText className="h-4 w-4" /> Ficha de registro</Link>
             <Link href={`/catalogo/${animal.slug}`} target="_blank" className="btn btn-ghost btn-sm"><ExternalLink className="h-4 w-4" /> Ver en web</Link>
             {hasRole(user, "admin") && (
-              <DeleteButton action={deleteAnimalAction} id={animal.id} name={animal.name} back="/admin/bovinos" detail="Si tiene ventas no se borra: se oculta de la página y conserva su historial. Si no tiene, se borra definitivamente." />
+              <DeleteButton action={deleteAnimalAction} id={animal.id} name={animal.name} back="/admin/bovinos" detail="Si tiene ventas no se borra: se oculta de la página y conserva su historial. Si no tiene, se borra definitivamente con su hoja de vida." />
             )}
           </div>
         }
       />
       <AnimalForm breeds={breeds} animal={animal} />
+      {animal.productType === "ejemplar" && <AnimalHistory animalId={animal.id} />}
     </>
   );
 }

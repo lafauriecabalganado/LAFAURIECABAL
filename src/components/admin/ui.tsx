@@ -29,6 +29,8 @@ export function Stat({ label, value, hint, icon: Icon, href }: { label: string; 
 }
 
 const tones: Record<string, string> = {
+  programado: "bg-gold/15 text-gold", en_proceso: "bg-warn/15 text-warn", terminado: "bg-ok/15 text-ok", cancelado: "bg-white/10 text-mist",
+  por_confirmar: "bg-warn/15 text-warn", prenada: "bg-ok/15 text-ok", vacia: "bg-white/10 text-mist", pendiente: "bg-warn/15 text-warn", negativo: "bg-ok/15 text-ok", positivo: "bg-bad/15 text-bad",
   sin_contactar: "bg-white/10 text-mist", contactado: "bg-sky-400/15 text-sky-300", negociacion: "bg-warn/15 text-warn", interesado: "bg-ok/15 text-ok", no_contactar: "bg-bad/15 text-bad",
   disponible: "bg-ok/15 text-ok", activo: "bg-ok/15 text-ok", pagada: "bg-ok/15 text-ok", entregada: "bg-ok/15 text-ok", convertida: "bg-ok/15 text-ok",
   reservado: "bg-warn/15 text-warn", reservada: "bg-warn/15 text-warn", prospecto: "bg-gold/15 text-gold", cotizada: "bg-gold/15 text-gold", nueva: "bg-gold/15 text-gold", en_gestion: "bg-warn/15 text-warn",
@@ -65,5 +67,14 @@ export function Section({ title, children, className }: { title: string; childre
       <h2 className="eyebrow mb-5">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/** Filtros en fila: en celular se deslizan. */
+export function Chips({ label, items }: { label: string; items: { label: string; href: string; on: boolean }[] }) {
+  return (
+    <nav aria-label={label} className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
+      {items.map((i) => <Link key={i.href} href={i.href} aria-current={i.on ? "true" : undefined} className={clsx("chip !min-h-11 shrink-0 !px-4 md:!min-h-9", i.on && "!bg-gold !text-ink")}>{i.label}</Link>)}
+    </nav>
   );
 }

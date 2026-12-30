@@ -3,6 +3,8 @@
  * PostgreSQL (PGlite en desarrollo, PostgreSQL gestionado en producción).
  */
 import type { ExpenseCategory } from "../lib/expenses";
+import type { EventKind, ExamResult } from "../lib/herd";
+import type { JobKind, JobStatus, LotKind, MoveReason, TransferResult } from "../lib/lab";
 import type { DonorOffer, InquiryKind, ServiceKey } from "../lib/offer";
 import type { Farm, RancherStatus } from "../lib/ranchers";
 import type { Registry } from "../lib/registry";
@@ -583,6 +585,128 @@ export const ranchers = pgTable(
   ],
 ).enableRLS();
 
+/* ─────────────────────────────── Sanidad y pesajes ─────────────────────────────── */
+
+/** Hoja de vida del animal: pesajes, vacunas, tratamientos y exámenes. */
+export const animalEvents = pgTable(
+  "animal_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    animalId: uuid("animal_id").notNull().references(() => animals.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    kind: text("kind").$type<EventKind>().notNull(),
+    /** Qué se aplicó o qué se examinó. */
+    detail: text("detail"),
+    weightKg: numeric("weight_kg", { precision: 7, scale: 1 }),
+    result: text("result").$type<ExamResult>(),
+    /** Cuándo toca repetir, y si ya se hizo. */
+    nextDate: date("next_date"),
+    nextDoneAt: timestamp("next_done_at", { withTimezone: true }),
+    /** Tiempo de retiro del medicamento: hasta este día no va a sacrificio. */
+    withdrawalUntil: date("withdrawal_until"),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("animal_events_animal_idx").on(t.animalId, t.date), index("animal_events_date_idx").on(t.date), index("animal_events_next_idx").on(t.nextDate)],
+).enableRLS();
+
+/* ─────────────────────────────── Laboratorio y banco genético ─────────────────────────────── */
+
+/** Un trabajo del laboratorio: aspiración con producción de embriones, transferencia o congelación. */
+export const labJobs = pgTable(
+  "lab_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: serial("number").notNull().unique(),
+    kind: text("kind").$type<JobKind>().notNull(),
+    status: text("status").$type<JobStatus>().notNull().default("programado"),
+    date: date("date").notNull(),
+    /** Vacío = trabajo para la propia ganadería. */
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    /** El nombre se guarda siempre: el animal puede ser de otra finca o borrarse después. */
+    donorId: uuid("donor_id").references(() => animals.id, { onDelete: "set null" }),
+    donorName: text("donor_name"),
+    sireId: uuid("sire_id").references(() => animals.id, { onDelete: "set null" }),
+    sireName: text("sire_name"),
+    oocytes: integer("oocytes"),
+    viable: integer("viable"),
+    embryos: integer("embryos"),
+    frozen: integer("frozen"),
+    notes: text("notes"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [index("lab_jobs_date_idx").on(t.date), index("lab_jobs_donor_idx").on(t.donorId), index("lab_jobs_client_idx").on(t.clientId)],
+).enableRLS();
+
+/** Cada embrión transferido a una receptora y si quedó preñada. */
+export const labTransfers = pgTable(
+  "lab_transfers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id").notNull().references(() => labJobs.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    recipient: text("recipient").notNull(),
+    checkDate: date("check_date"),
+    result: text("result").$type<TransferResult>().notNull().default("por_confirmar"),
+    dueDate: date("due_date"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("lab_transfers_job_idx").on(t.jobId)],
+).enableRLS();
+
+/** Termos de nitrógeno. */
+export const tanks = pgTable("tanks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  location: text("location"),
+  lastFill: date("last_fill"),
+  nextFill: date("next_fill"),
+  notes: text("notes"),
+  ...timestamps,
+}).enableRLS();
+
+/** Pajillas o embriones guardados en un mismo sitio del termo. */
+export const lots = pgTable(
+  "lots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tankId: uuid("tank_id").notNull().references(() => tanks.id, { onDelete: "restrict" }),
+    kind: text("kind").$type<LotKind>().notNull(),
+    /** Toro, o donadora × toro. */
+    label: text("label").notNull(),
+    canister: text("canister"),
+    cane: text("cane"),
+    /** Siempre es la suma de sus movimientos. */
+    units: integer("units").notNull().default(0),
+    /** Producto del catálogo al que corresponde, para comparar cantidades. */
+    animalId: uuid("animal_id").references(() => animals.id, { onDelete: "set null" }),
+    /** De quién es. Vacío = propio. */
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    jobId: uuid("job_id").references(() => labJobs.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [index("lots_tank_idx").on(t.tankId), index("lots_animal_idx").on(t.animalId)],
+).enableRLS();
+
+export const lotMoves = pgTable(
+  "lot_moves",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lotId: uuid("lot_id").notNull().references(() => lots.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    reason: text("reason").$type<MoveReason>().notNull(),
+    delta: integer("delta").notNull(),
+    note: text("note"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lot_moves_lot_idx").on(t.lotId)],
+).enableRLS();
+
 /* ─────────────────────────────── API, auditoría, analítica ─────────────────────────────── */
 
 export const apiKeys = pgTable("api_keys", {
@@ -704,6 +828,11 @@ export type SalePayment = typeof salePayments.$inferSelect;
 export type SaleDocument = typeof saleDocuments.$inferSelect;
 export type Inquiry = typeof inquiries.$inferSelect;
 export type Agent = typeof agents.$inferSelect;
+export type AnimalEvent = typeof animalEvents.$inferSelect;
+export type LabJob = typeof labJobs.$inferSelect;
+export type LabTransfer = typeof labTransfers.$inferSelect;
+export type Tank = typeof tanks.$inferSelect;
+export type Lot = typeof lots.$inferSelect;
 export type Rancher = typeof ranchers.$inferSelect;
 export type Commission = typeof commissions.$inferSelect;
 

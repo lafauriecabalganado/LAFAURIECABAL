@@ -118,6 +118,8 @@ type FormDialogProps = {
   name?: string;
   compact?: boolean;
   submit?: string;
+  /** Botón propio en vez del lápiz de editar. */
+  trigger?: { className: string; content: React.ReactNode };
   children: React.ReactNode;
 };
 
@@ -126,9 +128,11 @@ export function FormDialog(p: FormDialogProps) {
   const { open, trigger, show, close } = useModal();
   return (
     <>
-      <button ref={trigger} type="button" onClick={show} title={p.compact ? (p.label ?? "Editar") : undefined} aria-label={`${p.label ?? "Editar"}${p.name ? ` ${p.name}` : ""}`} className={clsx(look(p.compact), "text-mist hover:bg-white/[0.07] hover:text-gold")}>
-        <Pencil className="h-4 w-4" strokeWidth={1.7} /> {!p.compact && (p.label ?? "Editar")}
-      </button>
+      {p.trigger ? <button ref={trigger} type="button" onClick={show} className={p.trigger.className}>{p.trigger.content}</button> : (
+        <button ref={trigger} type="button" onClick={show} title={p.compact ? (p.label ?? "Editar") : undefined} aria-label={`${p.label ?? "Editar"}${p.name ? ` ${p.name}` : ""}`} className={clsx(look(p.compact), "text-mist hover:bg-white/[0.07] hover:text-gold")}>
+          <Pencil className="h-4 w-4" strokeWidth={1.7} /> {!p.compact && (p.label ?? "Editar")}
+        </button>
+      )}
       {open && <FormDialogBody {...p} onClose={close} />}
     </>
   );

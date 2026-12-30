@@ -3,10 +3,12 @@ import { useActionState } from "react";
 import clsx from "clsx";
 import { Check, Loader2, RotateCcw } from "lucide-react";
 import { toggleTaskAction, type FormState } from "@/app/admin/actions";
+import { eventDoneAction } from "@/app/admin/ranch-actions";
 
 /** Círculo para dar una tarea por hecha, o un enlace para dejarla pendiente otra vez. */
-export function TaskCheck({ id, name, done }: { id: string; name: string; done?: boolean }) {
-  const [state, action, pending] = useActionState<FormState, FormData>((prev, fd) => toggleTaskAction(prev, fd).catch(() => ({ error: "Sin conexión" })), {});
+export function TaskCheck({ id, name, done, of = "cliente" }: { id: string; name: string; done?: boolean; of?: "cliente" | "sanidad" }) {
+  const save = of === "sanidad" ? eventDoneAction : toggleTaskAction;
+  const [state, action, pending] = useActionState<FormState, FormData>((prev, fd) => save(prev, fd).catch(() => ({ error: "Sin conexión" })), {});
   const label = done ? `Dejar pendiente: ${name}` : `Marcar como hecha: ${name}`;
   return (
     <form action={action} className="shrink-0">

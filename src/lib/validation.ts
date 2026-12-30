@@ -15,8 +15,8 @@ import { ancestorKeys, evalRows, evalTraits, type EvalKey, type EvalRow, type Re
 // Mensajes de validación en español.
 z.config(z.locales.es());
 
-const text = (max: number) => z.string().trim().max(max);
-const optText = (max: number) =>
+export const text = (max: number) => z.string().trim().max(max);
+export const optText = (max: number) =>
   z
     .string()
     .trim()
@@ -24,15 +24,15 @@ const optText = (max: number) =>
     .optional()
     .nullable()
     .transform((v) => (v ? v : null));
-const optNumber = z.preprocess(
+export const optNumber = z.preprocess(
   (v) => (v === "" || v == null ? null : typeof v === "string" ? Number(v.replace(/[^\d.-]/g, "")) : v),
   z.number().finite().nullable(),
 );
-const optInt = z.preprocess(
+export const optInt = z.preprocess(
   (v) => (v === "" || v == null ? null : Number(v)),
   z.number().int().min(0).max(1_000_000).nullable(),
 );
-const optDate = z.preprocess(
+export const optDate = z.preprocess(
   (v) => (v === "" || v == null ? null : v),
   z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)").nullable(),
 );
@@ -71,7 +71,7 @@ function compact(v: unknown): unknown {
   }
   return v === "" || v == null || v === false ? undefined : v;
 }
-const short = (max: number) => z.string().trim().max(max).nullish();
+export const short = (max: number) => z.string().trim().max(max).nullish();
 const flag = z.boolean().nullish();
 const ancestor = z.object({ name: short(120), number: short(30), registration: short(40) });
 const evalKeys = Object.keys(evalTraits) as [EvalKey, ...EvalKey[]];
@@ -195,7 +195,7 @@ export const clientInput = z.object({
 export type ClientInput = z.infer<typeof clientInput>;
 
 /** Pesos escritos como la gente los escribe: 1.500.000, $ 1500000. Sin decimales. */
-const pesos = z.preprocess(
+export const pesos = z.preprocess(
   (v) => (typeof v === "string" ? (v.replace(/[$\s.,]/g, "") === "" ? null : /^\d+$/.test(v.replace(/[$\s.,]/g, "")) ? Number(v.replace(/[$\s.,]/g, "")) : NaN) : v),
   z.number("Escriba solo números").int().min(0).max(1e13).nullable(),
 );

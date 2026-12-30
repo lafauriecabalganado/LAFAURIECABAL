@@ -1,11 +1,9 @@
 "use client";
-import Link from "next/link";
-import clsx from "clsx";
-import { Camera, ScanLine } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import { useDevices } from "./hub";
 
 /** Acceso rápido: escanear con cámara y estado de los lectores conectados. */
-export function ScanButton({ variant }: { variant: "wide" | "icon" }) {
+export function ScanButton({ variant }: { variant: "side" | "icon" }) {
   const hub = useDevices();
   const n = hub.connected;
   if (variant === "icon") {
@@ -16,19 +14,11 @@ export function ScanButton({ variant }: { variant: "wide" | "icon" }) {
       </button>
     );
   }
+  // Menú lateral: un solo botón; el punto verde dice que hay un lector conectado.
   return (
-    <div className="flex gap-2">
-      <button onClick={() => hub.openCamera()} className="glass flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-white/10 text-sm transition-colors hover:border-gold/40">
-        <Camera className="h-4 w-4 text-gold" /> Escanear
-      </button>
-      <Link
-        href="/admin/dispositivos"
-        title={n ? `${n} lector${n === 1 ? "" : "es"} conectado${n === 1 ? "" : "s"}` : "Lectores"}
-        className={clsx("relative grid h-11 w-11 place-items-center rounded-2xl border transition-colors", n ? "border-ok/30 text-ok" : "border-white/10 text-mist hover:text-ivory")}
-      >
-        <ScanLine className="h-4 w-4" />
-        {n > 0 && <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-ok px-1 text-[0.6rem] font-bold text-ink">{n}</span>}
-      </Link>
-    </div>
+    <button type="button" onClick={() => hub.openCamera()} aria-label="Escanear con la cámara" title={n ? `Escanear · ${n} ${n === 1 ? "lector conectado" : "lectores conectados"}` : "Escanear con la cámara"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl border border-white/10 bg-white/[0.03] text-gold transition-colors hover:border-gold/40">
+      <ScanLine className="h-[18px] w-[18px]" strokeWidth={1.8} />
+      {n > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-ok" />}
+    </button>
   );
 }

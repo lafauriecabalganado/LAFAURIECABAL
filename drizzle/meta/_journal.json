@@ -99,6 +99,13 @@
       "when": 1798590527472,
       "tag": "0013_sales_items_only",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798592180759,
+      "tag": "0014_ranch_lab_bank",
+      "breakpoints": true
     }
   ]
 }
