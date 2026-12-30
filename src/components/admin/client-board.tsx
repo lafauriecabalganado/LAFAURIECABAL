@@ -1,16 +1,17 @@
 "use client";
 import Link from "next/link";
-import { startTransition, useOptimistic, useState } from "react";
+import { useOptimistic, useState } from "react";
 import clsx from "clsx";
 import { ArrowRightLeft, CalendarClock, MessageCircle } from "lucide-react";
 import {
   closestCorners, DndContext, DragOverlay, MouseSensor, pointerWithin, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent,
 } from "@dnd-kit/core";
-import { deleteClientAction, moveClientAction } from "@/app/admin/actions";
+import { deleteClientAction } from "@/app/admin/actions";
 import { clientStageKeys, clientStages, type Board, type BoardCard, type ClientStage } from "@/lib/client-stages";
 import { formatDate, shortCop } from "@/lib/format";
 import { intlPhone } from "@/lib/ranchers";
 import { RowActions } from "./crud";
+import { StageDialog } from "./stage-change";
 
 const dot: Record<ClientStage, string> = { prospecto: "bg-gold", contactado: "bg-sky-300", negociacion: "bg-warn", activo: "bg-ok", inactivo: "bg-dim" };
 const empty: Record<ClientStage, string> = {
@@ -19,15 +20,17 @@ const empty: Record<ClientStage, string> = {
 /** La columna bajo el dedo o el cursor; si está entre dos, la más cercana. */
 const collision: CollisionDetection = (args) => { const hit = pointerWithin(args); return hit.length ? hit : closestCorners(args); };
 
+/** Pone la tarjeta de primera en su nueva columna. */
+const place = (list: BoardCard[], m: { card: BoardCard; stage: ClientStage }) => [{ ...m.card, stage: m.stage }, ...list.filter((c) => c.id !== m.card.id)];
+
 type Props = { board: Board; canMove: boolean; canDelete: boolean; today: string; q?: string };
 
 export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
-  const [cards, applyMove] = useOptimistic(board.cards, (list: BoardCard[], m: { id: string; stage: ClientStage }) => {
-    const card = list.find((c) => c.id === m.id);
-    return card ? [{ ...card, stage: m.stage }, ...list.filter((c) => c !== card)] : list;
-  });
+  const [saved, applyMove] = useOptimistic(board.cards, place);
+  // Mientras se escribe qué se hizo, la tarjeta ya se ve en su nueva columna; al cancelar vuelve.
+  const [moving, setMoving] = useState<{ card: BoardCard; stage: ClientStage } | null>(null);
+  const cards = moving ? place(saved, moving) : saved;
   const [dragging, setDragging] = useState<BoardCard | null>(null);
-  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     // En celular se mantiene presionada la tarjeta; así deslizar la pantalla no la mueve.
@@ -37,12 +40,7 @@ export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
   const move = (id: string, stage: ClientStage) => {
     const card = cards.find((c) => c.id === id);
     if (!card || card.stage === stage) return;
-    setMessage({ text: `${card.name} pasó a ${clientStages[stage]}.` });
-    startTransition(async () => {
-      applyMove({ id, stage });
-      const r = await moveClientAction(id, stage).catch(() => ({ error: "Sin conexión." }));
-      if (r.error) startTransition(() => setMessage({ text: `No se pudo mover a ${card.name}: ${r.error}`, bad: true }));
-    });
+    setMoving({ card, stage });
   };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setDragging(null);
@@ -51,14 +49,14 @@ export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
 
   return (
     <>
-      <p role="status" className={clsx("mb-3 min-h-5 text-xs", message?.bad ? "text-bad" : "text-mist")}>
-        {message?.text ?? (canMove && board.cards.length > 0 && <><span className="md:hidden">Mantenga presionada una tarjeta para moverla de columna.</span><span className="hidden md:inline">Arrastre las tarjetas para cambiarlas de columna.</span></>)}
-      </p>
+      {canMove && board.cards.length > 0 && (
+        <p className="mb-3 text-xs text-mist"><span className="md:hidden">Mantenga presionada una tarjeta para moverla.</span><span className="hidden md:inline">Arrastre una tarjeta a otra columna.</span> Al soltarla, anote qué se hizo.</p>
+      )}
       <DndContext
         id="clientes"
         sensors={sensors}
         collisionDetection={collision}
-        onDragStart={({ active }) => { setMessage(null); setDragging(cards.find((c) => c.id === active.id) ?? null); }}
+        onDragStart={({ active }) => setDragging(cards.find((c) => c.id === active.id) ?? null)}
         onDragEnd={onDragEnd}
         onDragCancel={() => setDragging(null)}
       >
@@ -81,6 +79,7 @@ export function ClientBoard({ board, canMove, canDelete, today, q }: Props) {
           {dragging && <article className="card rotate-2 cursor-grabbing !border-gold/60 !bg-coal p-3.5 shadow-2xl"><Summary card={dragging} today={today} /></article>}
         </DragOverlay>
       </DndContext>
+      {moving && <StageDialog client={moving.card} stage={moving.stage} onClose={() => setMoving(null)} onSave={() => applyMove(moving)} />}
     </>
   );
 }

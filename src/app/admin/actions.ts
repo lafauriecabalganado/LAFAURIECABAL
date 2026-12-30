@@ -23,6 +23,7 @@ import {
   costsInput,
   expenseInput,
   formToObject,
+  interactionEdit,
   interactionInput,
   manualInquiryInput,
   rancherInput,
@@ -37,7 +38,6 @@ import * as agents from "@/server/agents";
 import * as books from "@/server/expenses";
 import * as directory from "@/server/ranchers";
 import { siteUrl } from "@/lib/brand";
-import { clientStageKeys } from "@/lib/client-stages";
 import { saveSiteContent } from "@/server/site-content";
 import { siteContentSchema } from "@/lib/site-content";
 import { z } from "zod";
@@ -156,20 +156,6 @@ export async function saveClientAction(_: FormState, fd: FormData): Promise<Form
   redirect(`/admin/clientes/${id}`);
 }
 
-/** Cambia de etapa a un cliente desde el tablero. */
-export async function moveClientAction(id: string, stage: string): Promise<FormState> {
-  try {
-    const user = await assertRole("vendedor");
-    const to = z.enum(clientStageKeys).parse(stage);
-    await svc.moveClient(uuid.parse(id), to);
-    await audit({ type: "user", id: user.id }, "client.stage", { type: "client", id }, { status: to }, await ipHash());
-    revalidatePath("/admin", "layout");
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 export async function deleteClientAction(_: FormState, fd: FormData) {
   return remove("admin", fd, "client", (id) => svc.deleteClient(id));
 }
@@ -180,8 +166,9 @@ export async function addInteractionAction(_: FormState, fd: FormData): Promise<
     const parsed = interactionInput.safeParse(formToObject(fd));
     if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
     await svc.addInteraction(parsed.data, user.id);
-    await audit({ type: "user", id: user.id }, "interaction.create", { type: "client", id: parsed.data.clientId }, { type: parsed.data.type });
-    revalidatePath(`/admin/clientes/${parsed.data.clientId}`);
+    const { clientId, type, stage } = parsed.data;
+    await audit({ type: "user", id: user.id }, stage ? "client.stage" : "interaction.create", { type: "client", id: clientId }, { type, ...(stage && { status: stage }) }, await ipHash());
+    revalidatePath("/admin", "layout");
     return { ok: true };
   } catch (e) {
     return fail(e);
@@ -192,11 +179,26 @@ export async function updateInteractionAction(_: FormState, fd: FormData): Promi
   try {
     const user = await assertRole("vendedor");
     const id = uuid.parse(fd.get("id"));
-    const parsed = interactionInput.omit({ clientId: true }).safeParse(formToObject(fd));
+    const parsed = interactionEdit.safeParse(formToObject(fd));
     if (!parsed.success) return { error: "Revise los campos.", fields: zodErrors(parsed.error) };
     const row = await svc.updateInteraction(id, parsed.data);
     await audit({ type: "user", id: user.id }, "interaction.update", { type: "client", id: row.clientId }, { type: row.type });
-    revalidatePath(`/admin/clientes/${row.clientId}`);
+    revalidatePath("/admin", "layout");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Marca una tarea como hecha, o la deja pendiente otra vez. */
+export async function toggleTaskAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const user = await assertRole("vendedor");
+    const id = uuid.parse(fd.get("id"));
+    const done = fd.get("done") === "1";
+    const { clientId } = await svc.setTaskDone(id, done);
+    await audit({ type: "user", id: user.id }, done ? "task.done" : "task.reopen", { type: "client", id: clientId });
+    revalidatePath("/admin", "layout");
     return { ok: true };
   } catch (e) {
     return fail(e);

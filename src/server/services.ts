@@ -3,18 +3,18 @@ import "server-only";
  * Capa de servicios: única puerta a la base de datos para el CRM (Server Actions),
  * la API pública v1 y las páginas. La autorización se valida ANTES de llamar aquí.
  */
-import { and, asc, count, desc, eq, gte, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db, t } from "@/db";
 import type { Sale } from "@/db/schema";
 import { syncCommission } from "./agents";
 import { rows } from "./analytics";
-import { clientStageKeys, type Board, type BoardCard, type ClientStage } from "@/lib/client-stages";
+import { clientStageKeys, type Board, type BoardCard } from "@/lib/client-stages";
 import { slugify } from "@/lib/format";
 import type { Registry } from "@/lib/registry";
 import { serviceOptions } from "@/lib/offer";
 import type { AnimalInput, ClientInput } from "@/lib/validation";
 import type { z } from "zod";
-import type { breedInput, saleInput, interactionInput, inquiryInput, manualInquiryInput } from "@/lib/validation";
+import type { breedInput, saleInput, interactionInput, interactionEdit, inquiryInput, manualInquiryInput } from "@/lib/validation";
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
 
@@ -296,20 +296,15 @@ export async function clientBoard(q?: string, perStage = 40): Promise<Board> {
       ${term ? sql`where c.full_name ilike ${term} or c.email ilike ${term} or c.doc_number ilike ${term} or c.farm_name ilike ${term} or c.city ilike ${term} or c.phone ilike ${term}` : sql``}
     )
     select r.id, r.full_name as name, r.status::text as stage, r.farm_name as farm, coalesce(r.city, r.department) as place, r.phone, r.total,
-      coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.next_follow_up::text as "followUp"
+      coalesce(s.n, 0)::int as purchases, coalesce(s.spent, 0)::float8 as spent, i.due::text as "followUp"
     from ranked r
     left join lateral (select count(*) as n, sum(price_cop * quantity) as spent from sales where client_id = r.id and status in ('pagada', 'entregada')) s on true
-    left join lateral (select next_follow_up from interactions where client_id = r.id order by created_at desc limit 1) i on true
+    left join lateral (select min(next_follow_up) as due from interactions where client_id = r.id and follow_up_done_at is null) i on true
     where r.n <= ${perStage}
     order by r.n`);
   const totals = Object.fromEntries(clientStageKeys.map((k) => [k, found.find((c) => c.stage === k)?.total ?? 0])) as Board["totals"];
   const cards = found.map(({ id, name, stage, farm, place, phone, purchases, spent, followUp }) => ({ id, name, stage, farm, place, phone, purchases, spent, followUp }));
   return { cards, totals };
-}
-
-export async function moveClient(id: string, stage: ClientStage) {
-  const [row] = await db.update(t.clients).set({ status: stage }).where(eq(t.clients.id, id)).returning({ id: t.clients.id });
-  if (!row) throw new Error("Este cliente ya no existe.");
 }
 
 export async function getClient(id: string) {
@@ -334,10 +329,15 @@ export async function saveClient(data: ClientInput, userId: string | null, id?: 
     dataConsentAt: data.dataConsent ? new Date() : null,
   };
   if (id) {
-    const prev = await db.query.clients.findFirst({ where: eq(t.clients.id, id), columns: { dataConsent: true, dataConsentAt: true } });
-    if (prev?.dataConsent && data.dataConsent) values.dataConsentAt = prev.dataConsentAt;
-    const [row] = await db.update(t.clients).set(values).where(eq(t.clients.id, id)).returning();
-    return row;
+    return db.transaction(async (tx) => {
+      const [prev] = await tx.select({ status: t.clients.status, dataConsent: t.clients.dataConsent, dataConsentAt: t.clients.dataConsentAt }).from(t.clients).where(eq(t.clients.id, id)).for("update");
+      if (prev?.dataConsent && data.dataConsent) values.dataConsentAt = prev.dataConsentAt;
+      const [row] = await tx.update(t.clients).set(values).where(eq(t.clients.id, id)).returning();
+      if (prev && row.status !== prev.status) {
+        await tx.insert(t.interactions).values({ clientId: id, type: "nota", summary: "Se cambió al editar sus datos.", fromStage: prev.status, toStage: row.status, userId });
+      }
+      return row;
+    });
   }
   const [row] = await db.insert(t.clients).values({ ...values, ownerId: userId }).returning();
   return row;
@@ -349,16 +349,56 @@ export async function deleteClient(id: string) {
   await db.delete(t.clients).where(eq(t.clients.id, id));
 }
 
-export async function addInteraction(data: z.infer<typeof interactionInput>, userId: string) {
-  const [row] = await db.insert(t.interactions).values({ ...data, userId }).returning();
-  await db.update(t.clients).set({ updatedAt: new Date() }).where(eq(t.clients.id, data.clientId));
+/** Anota una actividad y, si trae etapa, pasa al cliente a ella: las dos cosas o ninguna. */
+export async function addInteraction({ stage, ...data }: z.infer<typeof interactionInput>, userId: string) {
+  return db.transaction(async (tx) => {
+    const [client] = await tx.select({ status: t.clients.status }).from(t.clients).where(eq(t.clients.id, data.clientId)).for("update");
+    if (!client) throw new Error("Este cliente ya no existe.");
+    const moved = stage && stage !== client.status ? { fromStage: client.status, toStage: stage } : {};
+    const [row] = await tx.insert(t.interactions).values({ ...data, ...moved, userId }).returning();
+    await tx.update(t.clients).set({ updatedAt: new Date(), ...(stage && { status: stage }) }).where(eq(t.clients.id, data.clientId));
+    return row;
+  });
+}
+
+export async function updateInteraction(id: string, data: z.infer<typeof interactionEdit>) {
+  const prev = await db.query.interactions.findFirst({ where: eq(t.interactions.id, id), columns: { nextFollowUp: true, followUpDoneAt: true } });
+  if (!prev) throw new Error("Esta actividad ya no existe.");
+  // Con fecha nueva, la tarea vuelve a quedar pendiente.
+  const followUpDoneAt = data.nextFollowUp === prev.nextFollowUp ? prev.followUpDoneAt : null;
+  const [row] = await db.update(t.interactions).set({ ...data, nextStep: data.nextStep ?? null, followUpDoneAt }).where(eq(t.interactions.id, id)).returning();
   return row;
 }
 
-export async function updateInteraction(id: string, data: Pick<z.infer<typeof interactionInput>, "type" | "summary" | "nextFollowUp">) {
-  const [row] = await db.update(t.interactions).set({ type: data.type, summary: data.summary, nextFollowUp: data.nextFollowUp ?? null }).where(eq(t.interactions.id, id)).returning();
-  if (!row) throw new Error("Esta nota ya no existe.");
+export async function setTaskDone(id: string, done: boolean) {
+  const [row] = await db.update(t.interactions).set({ followUpDoneAt: done ? new Date() : null }).where(and(eq(t.interactions.id, id), isNotNull(t.interactions.nextFollowUp))).returning({ clientId: t.interactions.clientId });
+  if (!row) throw new Error("Esta tarea ya no existe.");
   return row;
+}
+
+const openTask = and(isNotNull(t.interactions.nextFollowUp), isNull(t.interactions.followUpDoneAt));
+/** Tareas pendientes de todos los clientes, de la más atrasada a la más lejana. */
+export async function listTasks(q?: string) {
+  return db
+    .select({ id: t.interactions.id, type: t.interactions.type, summary: t.interactions.summary, nextStep: t.interactions.nextStep, nextFollowUp: t.interactions.nextFollowUp, clientId: t.clients.id, client: t.clients.fullName, phone: t.clients.phone })
+    .from(t.interactions)
+    .innerJoin(t.clients, eq(t.clients.id, t.interactions.clientId))
+    .where(and(openTask, q ? or(ilike(t.clients.fullName, like(q)), ilike(t.clients.farmName, like(q)), ilike(t.interactions.summary, like(q)), ilike(t.interactions.nextStep, like(q))) : undefined))
+    .orderBy(asc(t.interactions.nextFollowUp), asc(t.interactions.createdAt))
+    .limit(300);
+}
+export async function countDueTasks(today: string) {
+  const [{ n }] = await db.select({ n: count() }).from(t.interactions).where(and(openTask, lte(t.interactions.nextFollowUp, today)));
+  return Number(n);
+}
+
+/** Lo que está enlazado al cliente en otras partes del CRM. */
+export async function clientLinks(id: string) {
+  const [inquiries, ranchers] = await Promise.all([
+    db.select({ id: t.inquiries.id, message: t.inquiries.message, createdAt: t.inquiries.createdAt }).from(t.inquiries).where(eq(t.inquiries.clientId, id)).orderBy(desc(t.inquiries.createdAt)).limit(5),
+    db.select({ id: t.ranchers.id, municipality: t.ranchers.municipality, department: t.ranchers.department, animals: t.ranchers.animals }).from(t.ranchers).where(eq(t.ranchers.clientId, id)).limit(3),
+  ]);
+  return { inquiries, ranchers };
 }
 
 export const deleteInteraction = (id: string) => db.delete(t.interactions).where(eq(t.interactions.id, id));
@@ -444,7 +484,7 @@ export async function saveSale(input: z.infer<typeof saleInput>, userId: string 
     const { commissionPct, ...data } = input;
     const animal = await tx.query.animals.findFirst({ where: eq(t.animals.id, data.animalId), columns: { id: true } });
     if (!animal) throw new Error("Bovino no encontrado.");
-    const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true } });
+    const client = await tx.query.clients.findFirst({ where: eq(t.clients.id, data.clientId), columns: { agentId: true, status: true } });
     if (!client) throw new Error("Cliente no encontrado.");
     const prev = id ? await tx.query.sales.findFirst({ where: eq(t.sales.id, id), with: { commission: true } }) : null;
     if (id && !prev) throw new Error("Esta venta ya no existe.");
@@ -461,7 +501,10 @@ export async function saveSale(input: z.infer<typeof saleInput>, userId: string 
     await syncStock(tx, prev, row);
     // Un comprador pasa a cliente activo.
     if (data.status === "pagada" || data.status === "entregada") {
-      await tx.update(t.clients).set({ status: "activo" }).where(eq(t.clients.id, data.clientId));
+      if (client.status !== "activo") {
+        await tx.update(t.clients).set({ status: "activo" }).where(eq(t.clients.id, data.clientId));
+        await tx.insert(t.interactions).values({ clientId: data.clientId, type: "nota", summary: "Se registró su compra en Ventas.", fromStage: client.status, toStage: "activo", userId });
+      }
     }
     return row;
   });

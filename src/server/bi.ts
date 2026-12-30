@@ -24,12 +24,14 @@ export async function loadBusiness(): Promise<Business> {
       select a.id, a.name, b.name as breed, a.product_type::text as type, a.status::text as status, a.price_cop::float8 as price,
         k.cost_cop::float8 as cost, a.units, ${day("a.created_at")} as listed
       from animals a join breeds b on b.id = a.breed_id left join animal_costs k on k.animal_id = a.id`),
-    // El seguimiento vale solo si es de la última interacción: una posterior lo da por hecho.
+    // Último contacto real (una tarea por hacer no cuenta) y la tarea pendiente más próxima.
     rows<ClientRow>(sql`
       select c.id, c.full_name as name, c.status::text as status, c.source::text as source, coalesce(c.department, c.city) as place,
-        ${day("c.created_at")} as created, ${day("i.created_at")} as "lastContact", i.next_follow_up::text as "followUp"
+        ${day("c.created_at")} as created, ${day("i.created_at")} as "lastContact", f.due::text as "followUp"
       from clients c left join lateral (
-        select created_at, next_follow_up from interactions where client_id = c.id order by created_at desc limit 1) i on true`),
+        select max(created_at) as created_at from interactions where client_id = c.id and type <> 'tarea') i on true
+      left join lateral (
+        select min(next_follow_up) as due from interactions where client_id = c.id and follow_up_done_at is null) f on true`),
   ]);
   return { today: todayBogota(), sales, expenses, animals, clients };
 }

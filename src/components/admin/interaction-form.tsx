@@ -1,36 +1,74 @@
 "use client";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useState } from "react";
+import clsx from "clsx";
 import { addInteractionAction, type FormState } from "@/app/admin/actions";
-import { Submit } from "./submit";
+import { activityIcon, type ActivityType } from "./activity-icon";
+import { keepValues, Submit } from "./submit";
 import { labels } from "@/lib/format";
 
-/** Tipo, próximo seguimiento y resumen: los mismos campos al anotar y al corregir. */
-export function InteractionFields({ value }: { value?: { type: string; summary: string; nextFollowUp: string | null } }) {
+const order = Object.keys(activityIcon) as ActivityType[];
+
+type Value = { type: ActivityType; summary: string; nextStep: string | null; nextFollowUp: string | null };
+type FieldsProps = {
+  value?: Value;
+  /** Cómo empieza y qué se pide cuando la actividad acompaña un cambio de etapa. */
+  start?: ActivityType;
+  placeholder?: string;
+  /** Una tarea es algo por hacer: no sirve para contar qué se hizo. */
+  noTask?: boolean;
+};
+
+/** Qué se hizo y qué sigue: los mismos campos al anotar, al corregir y al cambiar de etapa. */
+export function InteractionFields({ value, start = "nota", placeholder, noTask }: FieldsProps) {
+  const [type, setType] = useState<ActivityType>(value?.type ?? start);
+  const task = type === "tarea";
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <select name="type" className="field" defaultValue={value?.type ?? "llamada"} aria-label="Tipo">
-          {Object.entries(labels.interaction).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-        <input type="date" name="nextFollowUp" defaultValue={value?.nextFollowUp ?? ""} className="field" aria-label="Próximo seguimiento" title="Próximo seguimiento" />
+      <div role="radiogroup" aria-label="Tipo de actividad" className="flex flex-wrap gap-1.5">
+        {order.filter((k) => k !== "tarea" || !noTask).map((k) => {
+          const Icon = activityIcon[k];
+          return (
+            <label key={k} className={clsx("flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-xs transition-colors has-focus-visible:outline-2 has-focus-visible:outline-gold md:min-h-9", type === k ? "border-gold/60 bg-gold/10 text-gold" : "border-line text-mist hover:text-ivory")}>
+              <input type="radio" name="type" value={k} checked={type === k} onChange={() => setType(k)} className="sr-only" />
+              <Icon className="h-3.5 w-3.5" strokeWidth={1.8} /> {labels.interaction[k]}
+            </label>
+          );
+        })}
       </div>
-      <textarea name="summary" defaultValue={value?.summary} className="field !min-h-20" placeholder="¿Qué se habló? Próximos pasos…" aria-label="Qué se habló" required />
+      <label className="block">
+        <span className="label">{task ? "¿Qué hay que hacer?" : "¿Qué se hizo?"}</span>
+        <textarea name="summary" defaultValue={value?.summary} className="field !min-h-24" maxLength={2000} placeholder={task ? "Ej.: enviarle fotos de las novillas" : (placeholder ?? "Ej.: preguntó por toros Brahman y pidió precios")} required />
+      </label>
+      <div className={clsx("grid gap-3", !task && "sm:grid-cols-[1fr_170px]")}>
+        {!task && (
+          <label className="block">
+            <span className="label">¿Qué sigue? (opcional)</span>
+            <input name="nextStep" defaultValue={value?.nextStep ?? ""} maxLength={200} className="field" placeholder="Ej.: llamarlo para confirmar" />
+          </label>
+        )}
+        <label className="block">
+          <span className="label">{task ? "¿Para cuándo?" : "¿Cuándo?"}</span>
+          <input type="date" name="nextFollowUp" defaultValue={value?.nextFollowUp ?? ""} required={task} className="field" />
+        </label>
+      </div>
     </>
   );
 }
 
 export function InteractionForm({ clientId }: { clientId: string }) {
-  const [state, action] = useActionState<FormState, FormData>(addInteractionAction, {});
-  const ref = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (state.ok) ref.current?.reset();
-  }, [state]);
+  const [saved, setSaved] = useState(0);
+  const [state, action] = useActionState<FormState, FormData>(async (prev, fd) => {
+    const r = await addInteractionAction(prev, fd);
+    if (r.ok) setSaved((n) => n + 1); // formulario nuevo, en blanco
+    return r;
+  }, {});
+  const errors = Object.values(state.fields ?? {});
   return (
-    <form ref={ref} action={action} className="space-y-3">
+    <form action={action} onReset={keepValues} className="space-y-4">
       <input type="hidden" name="clientId" value={clientId} />
-      <InteractionFields />
-      {state.error && <p className="text-xs text-bad">{state.fields?.summary ?? state.error}</p>}
-      <Submit className="btn-ghost btn-sm w-full">Registrar interacción</Submit>
+      <div key={saved} className="space-y-4"><InteractionFields /></div>
+      {state.error && <p role="alert" className="text-xs text-bad">{errors.length ? errors.join(" · ") : state.error}</p>}
+      <div className="flex justify-end"><Submit className="btn-gold btn-sm">Guardar actividad</Submit></div>
     </form>
   );
 }

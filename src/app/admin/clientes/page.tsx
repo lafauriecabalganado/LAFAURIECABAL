@@ -1,14 +1,15 @@
 import Link from "next/link";
 import clsx from "clsx";
-import { Columns3, List, Plus, Search } from "lucide-react";
+import { CalendarCheck2, Columns3, List, Plus, Search } from "lucide-react";
 import { deleteClientAction } from "@/app/admin/actions";
+import { TaskList } from "@/components/admin/activity";
 import { ClientBoard } from "@/components/admin/client-board";
 import { RowActions } from "@/components/admin/crud";
 import { Pager } from "@/components/admin/pager";
-import { Badge, Empty, PageHeader } from "@/components/admin/ui";
+import { Badge, Empty, PageHeader, Section } from "@/components/admin/ui";
 import { clientStageKeys } from "@/lib/client-stages";
 import { formatCop, labels, todayBogota } from "@/lib/format";
-import { clientBoard, listClients } from "@/server/services";
+import { clientBoard, countDueTasks, listClients, listTasks } from "@/server/services";
 import { hasRole, requireUser } from "@/server/session";
 
 export const metadata = { title: "Clientes" };
@@ -17,25 +18,37 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
   const user = await requireUser();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : undefined;
-  const asList = sp.vista === "lista";
+  const view = sp.vista === "lista" || sp.vista === "tareas" ? sp.vista : "tablero";
+  const asList = view === "lista";
+  const today = todayBogota();
   const status = clientStageKeys.find((k) => k === sp.estado);
-  const views = [["tablero", "Tablero", Columns3], ["lista", "Lista", List]] as const;
-  const viewHref = (v: string) => `/admin/clientes?${new URLSearchParams({ ...(v === "lista" && { vista: v }), ...(q && { q }) })}`;
-  const board = asList ? null : await clientBoard(q);
-  const r = asList ? await listClients({ q, status, page: Number(sp.pagina) || 1 }) : null;
-  const total = r ? r.total : Object.values(board!.totals).reduce((a, n) => a + n, 0);
+  const views = [["tablero", "Tablero", Columns3], ["lista", "Lista", List], ["tareas", "Tareas", CalendarCheck2]] as const;
+  const viewHref = (v: string) => `/admin/clientes?${new URLSearchParams({ ...(v !== "tablero" && { vista: v }), ...(q && { q }) })}`;
+  const [due, board, r, tasks] = await Promise.all([
+    countDueTasks(today),
+    view === "tablero" ? clientBoard(q) : null,
+    asList ? listClients({ q, status, page: Number(sp.pagina) || 1 }) : null,
+    view === "tareas" ? listTasks(q) : null,
+  ]);
+  const total = r ? r.total : board ? Object.values(board.totals).reduce((a, n) => a + n, 0) : 0;
+  const plural = (n: number, one: string, many: string) => `${n.toLocaleString("es-CO")} ${n === 1 ? one : many}`;
+  const groups = tasks && ([
+    ["Atrasadas", tasks.filter((x) => x.nextFollowUp! < today)],
+    ["Para hoy", tasks.filter((x) => x.nextFollowUp === today)],
+    ["Próximas", tasks.filter((x) => x.nextFollowUp! > today)],
+  ] as const).filter(([, list]) => list.length);
 
   return (
     <>
       <PageHeader
         title="Clientes"
-        subtitle={q || status ? `${total} ${total === 1 ? "resultado" : "resultados"}` : `${total} en el CRM`}
+        subtitle={tasks ? plural(tasks.length, "tarea pendiente", "tareas pendientes") : q || status ? plural(total, "resultado", "resultados") : `${total} en el CRM`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <nav aria-label="Vista" className="flex rounded-full border border-line p-1">
               {views.map(([v, label, Icon]) => {
-                const on = asList === (v === "lista");
-                return <Link key={v} href={viewHref(v)} aria-current={on ? "page" : undefined} className={clsx("flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors", on ? "bg-white/10 text-ivory" : "text-mist hover:text-ivory")}><Icon className="h-4 w-4" strokeWidth={1.7} /> {label}</Link>;
+                const on = view === v;
+                return <Link key={v} href={viewHref(v)} aria-current={on ? "page" : undefined} className={clsx("flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs transition-colors", on ? "bg-white/10 text-ivory" : "text-mist hover:text-ivory")}><Icon className="h-4 w-4" strokeWidth={1.7} /> {label}{v === "tareas" && due > 0 && <span title="Atrasadas o para hoy" className="rounded-full bg-warn/20 px-1.5 text-[11px] font-semibold text-warn tabular-nums">{due}</span>}</Link>;
               })}
             </nav>
             {hasRole(user, "vendedor") && <Link href="/admin/clientes/nuevo" className="btn btn-gold btn-sm"><Plus className="h-4 w-4" /> Nuevo</Link>}
@@ -43,7 +56,7 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
         }
       />
       <form className={clsx("mb-5 grid grid-cols-[1fr_auto] gap-2", asList && "md:grid-cols-[1fr_200px_auto]")}>
-        {asList && <input type="hidden" name="vista" value="lista" />}
+        {view !== "tablero" && <input type="hidden" name="vista" value={view} />}
         <label className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-dim" />
           <input name="q" defaultValue={q} placeholder="Nombre, documento, finca, ciudad…" className="field !pl-11" />
@@ -54,7 +67,14 @@ export default async function Clientes({ searchParams }: PageProps<"/admin/clien
         </select>}
         <button className="btn btn-ghost">Buscar</button>
       </form>
-      {board && <ClientBoard board={board} canMove={hasRole(user, "vendedor")} canDelete={hasRole(user, "admin")} today={todayBogota()} q={q} />}
+      {board && <ClientBoard board={board} canMove={hasRole(user, "vendedor")} canDelete={hasRole(user, "admin")} today={today} q={q} />}
+      {groups && (groups.length ? (
+        <div className="space-y-4">
+          {groups.map(([title, list]) => <Section key={title} title={`${title} (${list.length})`}><TaskList tasks={list} today={today} canEdit={hasRole(user, "vendedor")} /></Section>)}
+        </div>
+      ) : (
+        <Empty title={q ? "Sin tareas con esa búsqueda" : "Nada pendiente"} text="Las tareas salen de lo que anote en «¿Qué sigue?» al mover o abrir un cliente." />
+      ))}
       {r && (!r.items.length ? (
         <Empty title="Sin clientes" text="Cree un cliente o convierta una consulta web." />
       ) : (

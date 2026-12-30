@@ -221,12 +221,17 @@ export const expenseInput = z.object({
 });
 export const costsInput = z.array(z.object({ animalId: z.string().uuid(), costCop: pesos })).max(2000);
 
-export const interactionInput = z.object({
-  clientId: z.string().uuid(),
-  type: z.enum(["llamada", "whatsapp", "email", "visita", "reunion", "nota"]),
-  summary: text(2000).min(2, "Escriba un resumen"),
+const activityFields = z.object({
+  type: z.enum(["llamada", "whatsapp", "email", "visita", "reunion", "nota", "tarea"]),
+  summary: text(2000).min(2, "Escriba qué se hizo"),
+  nextStep: optText(200),
   nextFollowUp: optDate,
 });
+const taskHasDate = (d: { type: string; nextFollowUp: string | null }) => d.type !== "tarea" || d.nextFollowUp !== null;
+const needsDate = { path: ["nextFollowUp"], message: "Elija para cuándo es la tarea" };
+/** Actividad con un cliente. Con `stage`, además lo cambia de etapa. */
+export const interactionInput = activityFields.extend({ clientId: z.string().uuid(), stage: z.enum(clientStageKeys).optional() }).refine(taskHasDate, needsDate);
+export const interactionEdit = activityFields.refine(taskHasDate, needsDate);
 
 export const inquiryInput = z.object({
   name: text(120).min(2, "Escriba su nombre"),

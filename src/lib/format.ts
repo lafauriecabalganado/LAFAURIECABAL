@@ -54,7 +54,7 @@ export const labels = {
   clientSource: { web: "Sitio web", feria: "Feria", subasta: "Subasta", referido: "Referido", redes: "Redes sociales", otro: "Otro" },
   saleStatus: { cotizada: "Cotizada", reservada: "Reservada", pagada: "Pagada", entregada: "Entregada", cancelada: "Cancelada" },
   inquiryStatus: { nueva: "Nueva", en_gestion: "En gestión", convertida: "Convertida", descartada: "Descartada" },
-  interaction: { llamada: "Llamada", whatsapp: "WhatsApp", email: "Correo", visita: "Visita", reunion: "Reunión", nota: "Nota" },
+  interaction: { llamada: "Llamada", whatsapp: "WhatsApp", email: "Correo", visita: "Visita", reunion: "Reunión", nota: "Nota", tarea: "Tarea" },
   role: { admin: "Administrador", vendedor: "Vendedor", lector: "Lector" },
 } as const;
 

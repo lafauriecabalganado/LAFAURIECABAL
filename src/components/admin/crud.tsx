@@ -134,7 +134,7 @@ export function FormDialog(p: FormDialogProps) {
   );
 }
 
-function FormDialogBody({ action, id, title, submit = "Guardar cambios", children, onClose }: FormDialogProps & { onClose: () => void }) {
+export function FormDialogBody({ action, id, title, submit = "Guardar cambios", children, onClose }: FormDialogProps & { onClose: () => void }) {
   const [state, run] = useActionState<FormState, FormData>(async (prev, fd) => {
     const r = await action(prev, fd);
     if (r.ok) onClose();

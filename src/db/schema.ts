@@ -413,6 +413,7 @@ export const interactionTypeEnum = pgEnum("interaction_type", [
   "visita",
   "reunion",
   "nota",
+  "tarea",
 ]);
 
 export const interactions = pgTable(
@@ -424,7 +425,13 @@ export const interactions = pgTable(
       .references(() => clients.id, { onDelete: "cascade" }),
     type: interactionTypeEnum("type").notNull().default("nota"),
     summary: text("summary").notNull(),
+    /** Tarea pendiente: qué sigue, para cuándo y si ya se hizo. */
+    nextStep: text("next_step"),
     nextFollowUp: date("next_follow_up"),
+    followUpDoneAt: timestamp("follow_up_done_at", { withTimezone: true }),
+    /** Cambio de etapa del cliente que quedó registrado con esta actividad. */
+    fromStage: clientStatusEnum("from_stage"),
+    toStage: clientStatusEnum("to_stage"),
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
